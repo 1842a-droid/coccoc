@@ -1182,3 +1182,17 @@ summary{color:var(--soft);font-weight:600}
 .storyTools #otherStory {margin-left:auto}
 #entry #storyDock:empty {display:none}
 #entry #storyDock:empty+.storyTools,#entry #translatedNote:not(:empty) {margin-top:-9px}
+
+/* Keep the version and its price in the same row even on narrow displays. */
+.versionPicker{display:flex;align-items:center;gap:10px;grid-column:1/-1;min-width:0;font-size:13px;color:var(--muted)}
+.versionPicker>span{flex:none}
+.versionPicker select{min-width:0;flex:1;width:0;height:37px;padding:0 9px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;text-overflow:ellipsis}
+.versionPicker select.pending{color:var(--p);background:var(--light);border-color:color-mix(in srgb,var(--p) 40%,var(--line))}
+.poolRow .check>span{min-width:0;overflow-wrap:anywhere}
+.poolRow .check{min-width:0}
+.poolRow input.invalid{border-color:#df8a51!important}
+.poolFoot{align-items:baseline;flex-wrap:wrap}
+.poolFoot #poolMsg{flex:1 1 190px}
+.poolFoot #savePrices{margin-left:auto}
+.poolList{max-height:34dvh}
+@media(max-width:380px){#poolCount+.row{gap:4px}#poolCount+.row button{padding:0 1px;font-size:12px}}

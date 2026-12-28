@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         幕间手记 · BOOTH 读取
 // @namespace    https://1842a-droid.github.io/coccoc/
-// @version      1.2.0
+// @version      1.3.0
 // @updateURL    https://1842a-droid.github.io/coccoc/trpg-journal/booth-reader.user.js
 // @downloadURL  https://1842a-droid.github.io/coccoc/trpg-journal/booth-reader.user.js
 // @noframes
@@ -35,14 +35,23 @@
   }
   if (root.dataset.boothReaderProtocol === '2') return;
   const images = new Map();
-  let shopAccess = false,
+  let priceAccess = null, shopAccess = false,
     until = 0,
     quota = 0,
     active = false;
   function allow(e) {
     if (!e.isTrusted || !e.target?.closest) return;
-    let b = e.target.closest('#getItem,#runBatch,#readShop,#bringShop,[data-photo],#fbooth');
+    let b = e.target.closest('#getItem,#runBatch,#readShop,#bringShop,#readPrices,[data-photo],#fbooth');
     if (!b || !b.closest('dialog[open]') || (e.type === 'keydown' && e.key !== 'Enter')) return;
+    priceAccess = null;
+    if (b.id === 'readPrices') {
+      const checked = b.closest('dialog').querySelectorAll('.include[data-booth]:checked');
+      priceAccess = new Set(Array.from(checked, el => el.dataset.booth).filter(n => /^[1-9]\d{0,9}$/.test(n)));
+      shopAccess = false;
+      until = Date.now() + 900000;
+      quota = priceAccess.size;
+      return;
+    }
     const large = ['runBatch', 'readShop', 'bringShop'].includes(b.id);
     until = Date.now() + (large ? 900000 : 65000);
     quota = b.id === 'readShop' ? 80 : b.id === 'bringShop' ? 240 : b.id === 'runBatch' ? 40 : 2;
@@ -138,6 +147,77 @@
       return false;
     }
   }
+  function yen(value) {
+    const s=String(value??'').normalize('NFKC').trim();
+    if (/^(無料|免费|free)$/i.test(s))return 0;
+    const m=s.match(/^(?:JPY|¥)?\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.00?)?\s*(?:円|日元|JPY)?$/i);
+    if(!m)return null;
+    const n=Number(m[1].replaceAll(',',''));
+    return Number.isSafeInteger(n)?n:null;
+  }
+  
+  // The reader and the offline importer use the same parser. Match names and
+  // prices within a single offer, never by zipping two independent lists.
+  function boothVariants(product,root){
+    function read(raw){
+      if(!Array.isArray(raw))return [];
+      const rows=[],seen=new Set();
+      for(const v of raw){
+        if(!v||typeof v!=='object')continue;
+        const rawPrice=v.price?.amount??v.price?.value??v.price??v.price_jpy??v.priceJpy??v.amount;
+        const price=yen(rawPrice);
+        if(price===null)continue;
+        const id=String(v.id??v.variation_id??v.variationId??'');
+        const value=v.name||v.variation_name||v.variationName||v.label||v.title||'';
+        const name=String(value?.ja??value?.['zh-cn']??value?.en??(typeof value==='string'?value:''))
+          .replace(/\s+/g,' ').trim().slice(0,350);
+        const ref=/^[a-z0-9_-]{1,90}$/i.test(id)?id:'';
+        const key=ref?'id:'+ref:JSON.stringify([name,price]);
+        if(seen.has(key))continue;
+        seen.add(key);
+        rows.push({id:ref,name,price});
+      }
+      return rows;
+    }
+    const raw=product?.variations??product?.variants??product?.item_variations;
+    const json=read(raw);
+    if(!root)return json;
+    const markup=[];
+    const names='.variation-name,[data-variation-name],.variation__name';
+    for(const label of root.querySelectorAll(names)){
+      const name=label.getAttribute('data-variation-name')||label.textContent;
+      let row=label.parentElement;
+      for(let depth=0;row&&depth<7;row=row.parentElement,depth++){
+        if(row.querySelectorAll(names).length!==1)break;
+        const el=row.querySelector('.variation-price,.variation__price,[data-variation-price],.price,[itemprop="price"]');
+        const text=el?.getAttribute('data-variation-price')??el?.getAttribute('content')??el?.textContent;
+        let price=yen(text);
+        if(price===null){
+          const copy=row.cloneNode(true);
+          copy.querySelectorAll(names+',del,s,script,style').forEach(n=>n.remove());
+          const hits=copy.textContent.normalize('NFKC').match(/¥\s*\d[\d,]*|\d[\d,]*\s*円/g)||[];
+          if(hits.length===1)price=yen(hits[0]);
+        }
+        if(price!==null){
+          const id=row.getAttribute('data-variation-id')||row.querySelector('[name="variation_id"],[name="cart_item[variation_id]"]')?.value||'';
+          markup.push({id,name,price});
+          break;
+        }
+        if(row.matches('li,.variation-item,[data-variation-id]'))break;
+      }
+    }
+    const html=read(markup);
+    if(!json.length)return html.length?html:read(product?.offers);
+    if(html.length>json.length&&json.every(v=>html.some(h=>h.price===v.price&&(!v.name||v.name===h.name))))return html;
+    for(const v of json){
+      if(v.name)continue;
+      const matches=html.filter(h=>v.id&&h.id?v.id===h.id:v.price===h.price);
+      if(matches.length===1)v.name=matches[0].name;
+    }
+    if(html.length===json.length&&json.some(v=>!v.name)&&html.every(h=>h.name)&&
+       html.map(h=>h.price).sort().join(',')===json.map(v=>v.price).sort().join(','))return html;
+    return json;
+  }
   async function item(n, progress) {
     const link = 'https://booth.pm/ja/items/' + n;
     progress('商品资料');
@@ -155,13 +235,14 @@
       n,
       pics.map((p) => p.original),
     );
-    let sections = [],
+    let sections = [], variants = boothVariants(d),
       warning = '';
     progress('商品正文');
     try {
       const raw = await load(link, '商品正文');
       const template = document.createElement('template');
       template.innerHTML = raw;
+      variants = boothVariants(d,template.content);
       for (let el of template.content.querySelectorAll('section.shop__text')) {
         let h = el.querySelector('h2');
         const label = h?.textContent.trim() || '';
@@ -180,7 +261,8 @@
       shop: d.shop?.name || '',
       shopId: String(d.shop?.url || '').match(/^https:\/\/([a-z0-9-]+)\.booth\.pm\//)?.[1] || '',
       summary: String(d.description || '').trim(),
-      price: d.price || '',
+      price: d.price ?? '',
+      variants,
       parts: sections,
       images: pics.map((p) => ({ thumb: valid(p.resized, n) ? p.resized : p.original })),
     };
@@ -221,7 +303,8 @@
         id,
         title: String(p.name).slice(0, 350),
         shop: String(p.shop.name || slug).slice(0, 160),
-        price: String(p.price || '').slice(0, 80),
+        price: String(p.price ?? '').slice(0, 80),
+        variants: boothVariants(p),
         category: String(p.category?.name?.ja || p.category?.name?.en || '').slice(0, 80),
         shopId: slug,
       });
@@ -251,6 +334,8 @@
     if (shopAccess !== !!shop) return respond(null, '请点击对应的读取按钮。');
     if (active) return respond(null, '上一次读取还在进行，请稍后再试。');
     if (Date.now() > until || quota <= 0) return respond(null, '请在表单内再次点击获取。');
+    if (priceAccess && (!m || m[2] !== undefined || !priceAccess.delete(m[1])))
+      return respond(null, '请在拼车中勾选要读取的模组。');
     active = true;
     quota--;
     try {
@@ -298,8 +383,9 @@
       if (!reply.stage) window.postMessage({ kind: 'interlude-response', ...reply }, origin);
     });
   });
+  root.dataset.boothVariants = '1';
   root.dataset.boothShop = '1';
-  root.dataset.boothReaderVersion = '1.2.0';
+  root.dataset.boothReaderVersion = '1.3.0';
   root.dataset.boothReaderProtocol = '2';
   root.dataset.boothReader = '1';
 })();

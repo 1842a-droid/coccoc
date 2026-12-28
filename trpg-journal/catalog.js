@@ -423,7 +423,8 @@ function shopDialog(url = '', dest = 'want') {
             '正在补全 ' + (drafts.length + 1) + ' / ' + selection.length + ' · ' + p.title;
           try {
             const detail = await fetchItem(p.id, signal);
-            draft = {...draftOf(detail, drafts.length),price:detail.price||draft.price,spll:detail.spll||draft.spll};
+            draft = {...draftOf(detail, drafts.length),price:detail.price||draft.price,
+              variants:detail.variants.length?detail.variants:draft.variants,spll:detail.spll||draft.spll};
             if (detail.images.length) draft.image = await fetchArt(detail, 0, signal);
             if (detail.warning) incomplete++;
           } catch (e) {

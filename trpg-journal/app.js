@@ -228,6 +228,7 @@ function normalize(x,treeData=folders) {
       : 0;
   r.design = Number.isInteger(x.design) && x.design >= 0 && x.design < 6 ? x.design : 0;
   r.booth = (r.booth.match(/items\/(\d+)/) || r.booth.match(/^#?(\d+)$/))?.[1] || '';
+  restoreVersions(r,x);
   r.fav = x.fav === true;
   return r;
 }
@@ -475,7 +476,7 @@ function sourceLine(x) {
   const info = [
     x.original && x.original !== x.title ? x.original : '',
 
-    x.price, x.spll?'SPLL:'+x.spll:'',
+    selectedVariant(x)?.name, x.price, x.spll?'SPLL:'+x.spll:'',
     x.expected ? '预计 ' + x.expected : '',
     x.loss ? '撕卡率 ' + x.loss : '',
   ].filter(Boolean);
@@ -613,6 +614,7 @@ function edit(src,quick=false) {
 
       '<div id="storyDock"></div>'+storyTools()+
       '<details><summary>商品信息 · 价格与 SPLL</summary><div class="stack">'+
+      '<div class="versionPicker" id="entryVersions" hidden></div>'+
       '<div class="two">'+f('price','日元价格','¥ 800')+f('spll','SPLL 编号','E……')+'</div>'+
       f('original', '商品原名') +
       a('buyNote', '购买备注（仅本机）', '例如等再贩、想和谁拼团…') +
@@ -725,7 +727,13 @@ function edit(src,quick=false) {
     x.shared = id('fshared').checked;
     x.fav = id('ffav').checked;
     x.design = +id('fdesign').value;
-    let r = normalize({ ...x, booth: parseNo(x.booth) });
+    const boothNumber=parseNo(x.booth);
+    if(id('entryVersions').dataset.booth!==boothNumber){
+      if(x.variants?.length&&x.variantKey!=='manual')x.price='';
+      x.variants=[];
+      x.variantKey='';
+    }
+    let r = normalize({ ...x, booth: boothNumber });
     if (
       r.booth &&
       src?.booth &&
@@ -1011,7 +1019,7 @@ function publication() {
     if (!pubOK) throw Error('未成功读取线上版本，请联网刷新后再导出');
     let selected = records()
       .filter((r) => r.shared)
-      .map(r=>{const {buyNote,sourceStory,groups,...entry}=normalize(r);return {...entry,groups:[]}});
+      .map(r=>{const {buyNote,sourceStory,groups,variants,variantKey,...entry}=normalize(r);return {...entry,groups:[]}});
     if (!selected.length && !confirm('清单为空，上传将清空线上展示。确定下载吗？')) return;
     let blob = asJSON({
       version: 2,

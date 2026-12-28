@@ -80,6 +80,7 @@ function readProduct(item) {
     .replace(/\s*SPLL\s*[:：]\s*[A-Z]?\d+\s*$/i, '')
     .replace(/^「(.+)」$/, '$1')
     .trim();
+  const variants=boothVariants(item);
   const loss = group(/(?:ロスト率|ロスト可能性)[】\]:\s]*([^\n]{1,45})/);
   return {
     id: item.id,
@@ -92,7 +93,8 @@ function readProduct(item) {
     players,
     expected,
     system,
-    price: String(item.price ?? ''),
+    variants,
+    price: variants.length?rangeLabel(variants):String(item.price ?? ''),
     spll:detectSPLL(title+'\n'+all),
     loss,
     story: tidy(story),
@@ -135,7 +137,9 @@ function monitorReader(controller) {
       : boothReader === 'no-api'
         ? '脚本已运行，但没有联网权限'
         : '本页未检测到读取脚本';
-    id('readerUpdate').hidden = !ready || document.documentElement.dataset.boothShop === '1';
+    const variantsReady=document.documentElement.dataset.boothVariants==='1';
+    id('readerUpdate').hidden = !ready || variantsReady;
+    if(ready&&!variantsReady)status.textContent+=' · 读取版本请更新至 v1.3.0';
     check.hidden = help.hidden = ready;
     if (ready) {
       help.open = false;
@@ -154,6 +158,7 @@ function monitorReader(controller) {
       'data-booth-reader',
       'data-booth-reader-protocol',
       'data-booth-reader-version',
+      'data-booth-variants',
     ],
   });
   controller.signal.addEventListener('abort', () => observer.disconnect(), { once: true });
@@ -317,6 +322,7 @@ function webpage(raw) {
     shop: product.brand?.name,
     summary: product.description,
     parts,
+    variants: boothVariants(product,root),
     price: product.offers?.price != null ? '¥ ' + product.offers.price : '',
     images,
   });
@@ -361,6 +367,7 @@ function draftOf(p, i = 0) {
     system,
     expected,
     price,
+    variants:p.variants,
     loss,
     story,
     booth: p.id,
@@ -386,6 +393,7 @@ function boothLocal(d) {
     shopId: parseShop(d.shop?.url || ''),
     summary: d.description || '',
     price: d.price ?? '',
+    variants:boothVariants(d),
     parts: [],
     images: (d.images || []).map((a) => ({ thumb: a.resized || a.original })),
   });
@@ -399,8 +407,15 @@ function boothInput(x, paint, quick) {
   let cancel = new AbortController(),
     current = 0;
   popupCleanup = () => cancel.abort();
+  const picker=id('entryVersions');
+  function showVersions(no){
+    picker.dataset.booth=no||'';
+    versionPicker(x,picker,id('fprice'));
+  }
+  showVersions(x.booth);
   function offline() {
     let n = parseNo(input.value);
+    picker.hidden=!x.variants?.length||picker.dataset.booth!==n;
     id('rawLink').hidden = !n;
     id('rawLink').href = 'https://booth.pm/ja/items/' + n + '.json';
     let dup = matchesRecord(n, x.id);
@@ -446,8 +461,17 @@ function boothInput(x, paint, quick) {
       'loss',
     ])
       id('f' + k).value = v[k] || '';
+    if(picker.dataset.booth!==p.id){
+      x.variants=[];
+      x.variantKey='';
+      x.price=p.price;
+    }
+    if(!x.variants?.length&&x.variantKey!=='manual')x.price=p.price;
+    refreshVersions(x,p);
+    showVersions(p.id);
     hint.textContent =
       (dup ? '此编号已在手记中。' : '') +
+      (x.variants?.length>1?'已读取 '+x.variants.length+' 个版本，可在拼车时选择。':'') +
       (p.warning || '已填入商品资料。') +
       (p.shop ? '已将店铺名填为作者。' : '');
     editor.import(v.story);
@@ -645,7 +669,8 @@ function batchDialog(dest = 'played') {
           if(signal.aborted)return;
           if(!ok)warn+=' · '+esc(reason||'未翻译');
         }
-        row.innerHTML = check('pick' + i, esc(x.title) + ' · #' + n + ' · '+esc(x.price)+warn, true);
+        row.innerHTML = check('pick' + i, esc(x.title) + ' · #' + n + ' · '+esc(x.price)+
+          (x.variants?.length>1?' · '+x.variants.length+' 个版本':'')+warn, true);
         drafts.push([x, row.querySelector('input')]);
       } catch (e) {
         row.textContent = '#' + n + ' · ' + e.message;
