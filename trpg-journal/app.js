@@ -3,6 +3,16 @@ const $ = (sel) => document.querySelector(sel),
   id = (k) => document.getElementById(k),
   $$ = (sel) => Array.from(document.querySelectorAll(sel));
 const paths = {
+
+  menu:'M3 6h18M3 12h18M3 18h18',
+  library:'M4 4h4v16H4zM11 4v16M14 5l4-1 4 15-4 1z',
+  inbox:'M3 14l3-10h12l3 10v6H3ZM3 14h5l2 3h4l2-3h5',
+  folder:'M2 6a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z',
+  users:'M15 21v-2a6 5 0 0 0-12 0v2M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M17 4a3 3 0 0 1 0 6M18 14q4 1 4 6',
+  check:'M4 3h16a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1M7 12l3 3 7-7',
+  tick:'M5 12l5 5 9-10',chevron:'M9 6l6 6-6 6',
+  car:'M3 11l2-6q.3-1 2-1h10q1.7 0 2 1l2 6M4 11h16q2 0 2 2v5H2v-5q0-2 2-2M5 18v2h2v-2m10 0v2h2v-2M6 14h2m8 0h2M2 9h2m16 0h2',
+  upload:'M4 15v5h16v-5M12 15V3m-5 5 5-5 5 5',
   moon: 'M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z',
   sun: 'M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0ZM12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5m13 13L20 20M4 20l1.5-1.5m13-13L20 4',
   more: 'M4 12h.6M12 12h.6M20 12h.6',
@@ -56,7 +66,7 @@ const sample = [
     'PL',
     4,
     5,
-    '双人 · HO1',
+    '双人 · 秘匿',
     '夏夜，你们收到了两张没有署名的车票。终点是一座十年前便已废弃的海边车站。',
     '最喜欢站台上交换秘密的那一幕。明明都知道末班车快来了，两个人却谁也不肯先把话说完。',
     '2PL',
@@ -78,32 +88,41 @@ const sample = [
     'PL',
     5,
     4,
-    '推理 · HO2',
+    '推理 · 悬疑',
     '迷雾笼罩着旧宅。每当整点钟声响起，长廊尽头就会多出一扇门。',
     '线索藏在不同人的证词里，复盘时才发现自己从第一幕就在帮凶手圆谎。',
     '3PL',
   ],
+
+  ['落日航线','2026-02-17','PL',3,4.5,'双人 · 公路片','在日落之前，沿着海岸线找到那座停运的电台。','沿海公路的最后一段很适合放慢节奏。','2PL'],
+  ['紫藤花未眠','','',0,0,'校园 · 秘匿','每到深夜，旧校舍里的紫藤就会开花。','','4PL'],
+  ['深海来客','','',0,0,'推理 · 深海','你们从海底研究站收到了来自陆地的求救信号。','','3PL'],
 ].map(([title, date, role, hours, rating, tags, story, review, players], i) => ({
   title,
   date,
   role,
-  hours: String(hours),
-  rating,
+  hours: hours?String(hours):'',
+  rating:i===1?4.5:rating,
   tags,
   story,
   review,
   players,
+
+  groups: i<4?[role,'played',...(i===2?['bought']:[])]:[i===4?'want':'bought'],
+  creator:['深蓝观测所','四月通信','林间书屋','海盐放映室','花时社','蓝鲸电台'][i],
+  price:['¥ 800','¥ 500','¥ 1,200','¥ 600','¥ 400','¥ 750'][i],
+  updated:6-i,
   demo: true,
   id: 'example' + i,
   system: 'CoC 6版',
-  fav: i === 0,
+  fav: i === 0 || i === 3,
   design: i,
 }));
 const defaults = {
-  name: '我的跑团手记',
+  name: '幕间手记',
   view: 'grid',
   cols: 3,
-  accent: '#97463d',
+  accent: '#7355b8',
   titleFont: 1,
   bodyFont: 0,
   showDemo: true,
@@ -122,6 +141,7 @@ let prefs = { ...defaults },
 const box = id('box'),
   body = id('body');
 function modal(title, html, wide = false) {
+  setDrawer(false);
   id('deleteNow')?.remove();
   popupCleanup?.();
   popupCleanup = null;
@@ -185,18 +205,23 @@ const rawFields = [
   'expected',
   'loss',
   'shopId',
+  'sourceStory','spll','buyNote',
 ];
-function normalize(x) {
+function normalize(x,treeData=folders) {
   if (!x || typeof x.title !== 'string') throw Error('记录格式不正确');
   const r = {};
   for (const k of rawFields) r[k] = String(x[k] ?? '').trim();
   if (!/^[a-zA-Z0-9_-]{1,90}$/.test(r.id)) r.id = uid();
   if (!r.title) r.title = '未命名模组';
   if (!/^data:image\/(png|webp|jpeg|gif);base64,[A-Za-z0-9+/=]+$/.test(r.image)) r.image = '';
-  r.role = ['KP', 'PL', '其他'].includes(r.role) ? r.role : 'PL';
+  r.role = ['KP','PL','其他'].includes(r.role)?r.role:'';
+  r.groups = membership(x,treeData);
+  r.tags = tagsOf(r.tags).join(' · ');
+  r.spll = r.spll.replace(/^splle?\s*[:：#]?\s*/i,'') || detectSPLL(r.original+' '+r.title+' '+r.story);
+  r.updated = Number.isFinite(x.updated)?x.updated:Number(x.added)||Date.parse(r.date)||0;
+  r.shared = !isShelf(x.shelf) && x.shared===true;
   r.creator = r.creator || r.shop;
   if (!validShop(r.shopId)) r.shopId = '';
-  r.shelf = asShelf(x.shelf);
   r.rating =
     Number.isInteger(x.rating * 2) && typeof x.rating === 'number' && x.rating >= 0 && x.rating <= 5
       ? x.rating
@@ -204,14 +229,6 @@ function normalize(x) {
   r.design = Number.isInteger(x.design) && x.design >= 0 && x.design < 6 ? x.design : 0;
   r.booth = (r.booth.match(/items\/(\d+)/) || r.booth.match(/^#?(\d+)$/))?.[1] || '';
   r.fav = x.fav === true;
-  r.shared = r.shelf === 'played' && x.shared === true;
-  if (r.shelf !== 'played') {
-    r.date = '';
-    r.hours = '';
-    r.rating = 0;
-    r.added = Number.isFinite(x.added) ? x.added : Date.now();
-    r.buyNote = String(x.buyNote || '').trim();
-  }
   return r;
 }
 function useDB() {
@@ -245,7 +262,7 @@ function write(obj) {
   });
 }
 function records() {
-  return libraryRows().filter((x) => x.shelf === 'played');
+  return libraryRows();
 }
 function libraryRows() {
   const map = new Map(published.map((x) => [x.id, x]));
@@ -261,6 +278,7 @@ async function save(next, del = removed) {
   render();
 }
 function saveOne(x) {
+  x={...x,updated:Date.now()};
   return save(
     [x, ...local.filter((y) => y.id !== x.id)],
     removed.filter((k) => k !== x.id),
@@ -314,29 +332,10 @@ function stars(n) {
         '</span>'
     : '';
 }
+
 function meta(x) {
-  if (isShelf(x.shelf))
-    return (
-      '<div class="meta"><span class="role">' +
-      shelfName(x.shelf) +
-      '</span>' +
-      [x.system, x.players, x.expected]
-        .filter(Boolean)
-        .map((v) => '<span>' + esc(v) + '</span>')
-        .join('') +
-      '</div>'
-    );
-  return (
-    '<div class="meta"><span class="role ' +
-    (x.role === 'KP' ? 'kp' : '') +
-    '">' +
-    esc(x.role) +
-    '</span>' +
-    [x.system, x.players, x.hours ? icon('clock') + esc(duration(x.hours)) : '']
-      .map((v, i) => (v ? '<span>' + (i === 2 ? v : esc(v)) + '</span>' : ''))
-      .join('') +
-    '</div>'
-  );
+  const data=[x.system,x.players,x.hours?duration(x.hours):x.expected].filter(Boolean);
+  return `<div class="meta">${x.groups.filter(folder).map(k=>`<span style="--tint:${folder(k).color}">${esc(groupName(k))}</span>`).join('')}${esc(data.join(' · '))}</div>`;
 }
 function duration(s) {
   return /^[0-9.]+$/.test(s) ? s + ' h' : s;
@@ -347,7 +346,7 @@ function coverHTML(x) {
     : '<canvas class="cover" width="900" height="494" aria-hidden="true"></canvas>';
 }
 function scope() {
-  return onlineView ? published : examples ? sample : records();
+  return onlineView ? published : examples ? sample.map(x=>({...x,groups:cleanGroups(x.groups)})) : records();
 }
 function sorted(arr) {
   return [...arr].sort((a, b) => {
@@ -356,82 +355,27 @@ function sorted(arr) {
         return b.rating - a.rating;
       case 'title':
         return a.title.localeCompare(b.title, 'zh');
-      case 'asc':
-        return isShelf(a.shelf) ? a.added - b.added : a.date.localeCompare(b.date);
-      default:
-        return isShelf(a.shelf) ? b.added - a.added : b.date.localeCompare(a.date);
+
+      case 'asc':return a.date.localeCompare(b.date);
+      case 'desc':return b.date.localeCompare(a.date);
+      default:return b.updated-a.updated;
     }
   });
 }
-function shown() {
-  let q = id('search').value.trim().toLowerCase();
-  return sorted(
-    visibleSource().filter(
-      (x) =>
-        (isShelf(filter) || filter === 'all' || filter === x.role || (filter === 'fav' && x.fav)) &&
-        (!byAuthor ||
-          (byAuthor === '*'
-            ? authorStars.includes(x.creator)
-            : byAuthor === '!'
-              ? !x.creator
-              : x.creator === byAuthor.slice(1))) &&
-        [
-          x.title,
-          x.buyNote,
-          x.tags,
-          x.booth,
-          x.creator,
-          x.shop,
-          x.original,
-          x.system,
-          x.story,
-          x.review,
-          x.players,
-          x.date,
-          x.author,
-        ]
-          .join(' ')
-          .toLowerCase()
-          .includes(q),
-    ),
-  );
-}
-function reset(dest = 'all') {
-  filter = isShelf(dest) && !onlineView ? dest : 'all';
-  byAuthor = '';
-  id('search').value = '';
-  render();
-}
 let coverObserver;
 function render() {
-  examples =
-    !onlineView &&
-    !isShelf(filter) &&
-    !libraryRows().length &&
-    !removed.length &&
-    prefs.showDemo &&
-    pubOK;
-  let all = scope(),
-    hours = all.reduce((n, x) => n + (/^[\d.]+$/.test(x.hours) ? Number(x.hours) || 0 : 0), 0);
-  id('journalName').textContent = prefs.name;
-  id('num').textContent = all.length;
-  if (isShelf(filter) && id('sort').value === 'rating') id('sort').value = 'desc';
-  const rows = shown();
-  renderCatalog(rows);
-  id('counts').innerHTML = [
-    [all.length, '模组'],
-    [all.filter((x) => x.role === 'PL').length, 'PL'],
-    [all.filter((x) => x.role === 'KP').length, 'KP'],
-    [+hours.toFixed(1), '小时'],
-  ]
-    .map(([v, l]) => '<span><b>' + v + '</b>' + l + '</span>')
-    .join('');
+  examples=!onlineView&&!records().length&&!removed.length&&prefs.showDemo&&pubOK;
+  const all=scope(), rows=shown();
+  for(const k of selected)if(!all.some(x=>x.id===k))selected.delete(k);
+  const hours=all.reduce((n,x)=>n+(Number(x.hours)||0),0);
+  id('journalName').textContent=prefs.name;
+  id('counts').textContent=`${all.length} 个模组　·　${+hours.toFixed(1)} 小时`;
+  renderRail(rows);
   id('demoBar').hidden = !(examples || onlineView);
   $('#demoBar span').textContent = onlineView
     ? '访客视图 · 仅显示已上传的公开记录'
-    : '示例预览 · 以下为虚构记录，写下第一篇后自动隐藏';
+    : '虚构示例 · 新建模组后自动隐藏';
   id('hideDemo').textContent = onlineView ? '返回本机' : '隐藏示例';
-  $$('#filters button').forEach((b) => b.classList.toggle('active', b.dataset.filter === filter));
   for (let v of ['grid', 'list']) id(v).classList.toggle('active', prefs.view === v);
   const cards = id('cards');
   coverObserver?.disconnect();
@@ -455,28 +399,19 @@ function render() {
     c.className = 'card';
     c.tabIndex = 0;
     c.setAttribute('aria-label', x.title + '，查看记录');
-    c.innerHTML =
-      coverHTML(x) +
-      '<div class="cardBody"><div class="between cardEnd"><span>' +
-      (isShelf(x.shelf)
-        ? esc(x.price || '价格未填')
-        : esc(x.date?.replaceAll('-', '.') || '未记录日期')) +
-      '</span>' +
-      (isShelf(x.shelf) ? boothLink(x) : stars(x.rating)) +
-      '</div><div class="between nameRow"><h3>' +
-      esc(x.title) +
-      '</h3><button class="icon heart ' +
-      (x.fav ? 'on' : '') +
-      '" aria-label="' +
-      (x.fav ? '取消收藏' : '收藏') +
-      '">' +
-      icon('heart') +
-      '</button></div>' +
-      creatorLine(x) +
-      meta(x) +
-      '<p class="summary">' +
-      esc(x.buyNote || x.review || x.story || x.tags || (isShelf(x.shelf) ? '' : '暂未填写简评')) +
-      '</p></div>';
+    c.dataset.key=x.id;
+    const pills=tagsOf(x.tags);
+    const stamp=x.date?.replaceAll('-','.')||x.price||(x.booth?'#'+x.booth:'');
+    c.innerHTML=`<div class="artwork">${coverHTML(x)}
+      <button class="pick" title="选择模组" aria-label="选择 ${esc(x.title)}">${icon('tick')}</button>
+      <button class="heart ${x.fav?'on':''}" aria-label="${x.fav?'取消收藏':'收藏'}">${icon('heart',x.fav)}</button>
+      </div><div class="cardBody">
+      <div class="nameRow"><h3 title="${esc(x.title)}">${esc(x.title)}</h3>
+      ${!onlineView&&!x.demo?`<button class="icon quickEdit" title="编辑模组" aria-label="编辑 ${esc(x.title)}">${icon('pen')}</button>`:''}</div>
+      <div class="byline">${creatorLine(x)}<small>${esc([x.system,x.players].filter(Boolean).join(' · '))}</small></div>
+      <div class="pills">${x.groups.filter(folder).map(k=>`<button data-group="${k}" style="--tint:${folder(k).color}">${esc(groupName(k))}</button>`).join('')}${pills.map(t=>`<button data-label="${esc(t)}"># ${esc(t)}</button>`).join('')}</div>
+      <p class="summary">${esc(x.review||x.story||x.buyNote||'')}</p>
+      <div class="cardEnd">${stars(x.rating)||`<span>${esc(x.booth?'BOOTH #'+x.booth:'暂无评分')}</span>`}<span>${esc(stamp)}</span></div></div>`;
     if (!x.image) {
       const canvas = c.querySelector('canvas');
       if (coverObserver) {
@@ -484,9 +419,14 @@ function render() {
         coverObserver.observe(canvas);
       } else drawType(canvas, x, prefs.titleFont, ix);
     }
-    c.onclick = () => detail(x);
-    c.onkeydown = (e) => {
-      if (e.key === 'Enter' && e.target === c) detail(x);
+    c.onclick=()=>selecting?togglePick(x):detail(x);
+    c.onkeydown=e=>{if(e.key==='Enter'&&e.target===c)c.click()};
+    c.querySelector('.pick').onclick=e=>{e.stopPropagation();togglePick(x)};
+    for(const b of c.querySelectorAll('[data-group],[data-label],.quickEdit'))b.onclick=e=>{
+      e.stopPropagation();
+      if(b.dataset.group)changeView(b.dataset.group);
+      else if(b.dataset.label)chooseTag(b.dataset.label);
+      else edit(x);
     };
     bindAuthor(c, x);
     c.querySelector('a')?.addEventListener('click', (e) => e.stopPropagation());
@@ -494,25 +434,20 @@ function render() {
       e.stopPropagation();
       if (onlineView) return toast('访客预览下无法修改收藏');
       if (x.demo) {
-        x.fav = !x.fav;
+        sample.find(y=>y.id===x.id).fav = !x.fav;
         render();
       } else saveOne({ ...x, fav: !x.fav }).catch(fail);
     };
     cards.append(c);
   }
-  if (!rows.length) {
-    cards.innerHTML =
-      '<div class="empty">' +
-      (visibleSource().length || byAuthor || id('search').value
-        ? '没有符合条件的模组<button id="reset">清除筛选</button>'
-        : isShelf(filter)
-          ? '还没有' + shelfName(filter) + '的模组<button id="first">添加模组</button>'
-          : onlineView
-            ? '暂时没有公开的记录'
-            : '还没有跑团记录<button id="first">写下第一篇</button>') +
-      '</div>';
-    if (id('first')) id('first').onclick = () => edit();
-    if (id('reset')) id('reset').onclick = () => reset(filter);
+
+  refreshSelection(rows);
+  if(!rows.length){
+    const searching=byAuthor||byTag||id('search').value;
+    cards.innerHTML=`<div class="empty">${icon('inbox')}${searching?'没有匹配的模组':onlineView?'暂无公开模组':'这里还没有模组'}
+       ${searching?'<button id="reset">清除筛选</button>':onlineView?'':'<button id="first">新建模组</button>'}</div>`;
+    if(id('first'))id('first').onclick=()=>edit();
+    if(id('reset'))id('reset').onclick=()=>changeView(filter);
   }
 }
 id('hideDemo').onclick = () => {
@@ -530,15 +465,6 @@ id('home').onclick = () => {
 };
 id('search').oninput = render;
 id('sort').onchange = render;
-$$('#filters button').forEach(
-  (b) =>
-    (b.onclick = () => {
-      const next = b.dataset.filter;
-      if (isShelf(next) !== isShelf(filter)) id('search').value = '';
-      filter = next;
-      render();
-    }),
-);
 for (let v of ['grid', 'list'])
   id(v).onclick = () => {
     prefs.view = v;
@@ -549,7 +475,7 @@ function sourceLine(x) {
   const info = [
     x.original && x.original !== x.title ? x.original : '',
 
-    x.price,
+    x.price, x.spll?'SPLL:'+x.spll:'',
     x.expected ? '预计 ' + x.expected : '',
     x.loss ? '撕卡率 ' + x.loss : '',
   ].filter(Boolean);
@@ -557,7 +483,7 @@ function sourceLine(x) {
 }
 function detail(x) {
   modal(
-    x.demo ? '示例手记' : isShelf(x.shelf) ? shelfName(x.shelf) + '模组' : '跑团手记',
+    x.demo ? '示例模组' : '模组详情',
     '<div class="stack">' +
       (x.image ? '<img class="detailCover" alt="模组封面" src="' + x.image + '">' : '') +
       '<div><div class="between"><h3 class="detailTitle">' +
@@ -581,6 +507,7 @@ function detail(x) {
       [
         ['模组概要', x.story],
         ['个人简评', x.review],
+        ['简介原文', x.sourceStory!==x.story?x.sourceStory:''],
         ['购买备注', x.buyNote],
       ]
         .map(([k, v]) =>
@@ -592,11 +519,7 @@ function detail(x) {
       (onlineView
         ? ''
         : '<button id="edit">' + icon('pen') + (x.demo ? '用作模板' : '编辑记录') + '</button>') +
-      (isShelf(x.shelf)
-        ? '<button id="changeShelf">' +
-          (x.shelf === 'bought' ? '移回待买' : '标为已买') +
-          '</button><button class="primary" id="startPlay">写手记</button>'
-        : '<button id="single" class="primary">' + icon('export') + '导出单篇</button>') +
+      '<button id="single" class="primary">' + icon('export') + '导出图片</button>' +
       '</div></div>',
   );
   if (id('deleteNow')) {
@@ -606,19 +529,6 @@ function detail(x) {
   if (id('edit')) id('edit').onclick = () => edit(x);
   bindAuthor(body, x);
   if (id('single')) id('single').onclick = () => studio(x);
-  if (id('startPlay')) {
-    id('startPlay').onclick = () => edit(x, false, 'played');
-    id('changeShelf').onclick = async () => {
-      const shelf = x.shelf === 'bought' ? 'want' : 'bought';
-      try {
-        await saveOne({ ...x, shelf });
-        closeModal();
-        toast('已移入' + shelfName(shelf) + '清单');
-      } catch (e) {
-        fail(e);
-      }
-    };
-  }
 }
 async function imageData(file) {
   let im = await createImageBitmap(file, { imageOrientation: 'from-image' });
@@ -650,28 +560,11 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') showMenu(false);
 });
 
-function edit(src, quick = false, destination) {
-  let x =
-    src && !src.demo
-      ? { ...src }
-      : {
-          ...src,
-          id: uid(),
-          date: today(),
-          rating: 0,
-          design: records().length % 6,
-          role: 'PL',
-          system: 'CoC 6版',
-          shared: false,
-          fav: false,
-        };
-  let fresh = !src || src.demo;
-  const initial = asShelf(destination || (fresh ? filter : src.shelf));
-  if (destination === 'played' && isShelf(src?.shelf)) x.date = today();
-  if (!x.creator && fresh && byAuthor.startsWith('=')) x.creator = byAuthor.slice(1);
-  if (src?.demo) {
-    x.title = x.review = x.story = x.tags = x.players = x.hours = '';
-  }
+
+function edit(src,quick=false) {
+  const fresh=!src||src.demo;
+  const x=fresh?{id:uid(),groups:idsFor(currentFolder()),tags:byTag,design:records().length%6,
+    system:'CoC 6版',fav:filter==='fav',rating:0,shared:false,creator:byAuthor.startsWith('=')?byAuthor.slice(1):''}:{...src};
   const f = (k, l, p = '', extra = '') => field(l, input('f' + k, x[k], p, extra)),
     a = (k, l, p) =>
       field(
@@ -679,17 +572,10 @@ function edit(src, quick = false, destination) {
         '<textarea id="f' + k + '" rows="4" placeholder="' + p + '">' + esc(x[k]) + '</textarea>',
       );
   modal(
-    quick
-      ? '从 BOOTH 导入'
-      : isShelf(initial)
-        ? fresh
-          ? '添加模组'
-          : '编辑模组'
-        : fresh || isShelf(src?.shelf)
-          ? '写跑团记录'
-          : '编辑记录',
+
+    quick?'从 BOOTH 导入':fresh?'新建模组':'编辑模组',
     '<form class="stack" id="entry">' +
-      (fresh || isShelf(src?.shelf) ? destinationField('fdest', initial) : '') +
+    '<details class="importBox" '+(quick?'open':'')+'><summary>BOOTH 导入'+(!quick&&x.booth?' · #'+x.booth:'')+'</summary>'+
       '<div class="reader"><div class="between"><b>BOOTH</b>' +
       (fresh
         ? '<div class="row"><button type="button" class="link" id="shopImport">按店铺导入</button><button type="button" class="link" id="batch">批量导入 ↗</button></div>'
@@ -703,8 +589,10 @@ function edit(src, quick = false, destination) {
         'autocomplete="off" aria-label="BOOTH 链接或编号"',
       ) +
       '<button type="button" id="getItem">获取</button></div><div class="sub" id="boothHint" role="status"></div><div id="fetchArea"></div>' +
+      translationField() +
       readerStatus() +
       '<details id="manual"><summary>从文件或文本导入</summary><div class="stack"><p class="sub">选择保存的商品网页，或在下方粘贴商品 JSON。<a id="rawLink" class="linkout" target="_blank" rel="noopener" hidden>打开商品 JSON ↗</a></p><input type="file" id="localFile" accept=".json,.html,.htm,.mhtml,.mht"><textarea id="rawText" rows="2" placeholder="粘贴完整商品 JSON 或 HTML"></textarea><button type="button" id="pasteData">从内容提取</button></div></details></div>' +
+      '</details>'+
       f('title', '模组名称 *', '可填写中文译名', 'required') +
       f('creator', '模组作者', '默认使用 BOOTH 店铺名', 'list="knownCreators"') +
       '<datalist id="knownCreators">' +
@@ -712,34 +600,35 @@ function edit(src, quick = false, destination) {
         .map((v) => '<option value="' + esc(v) + '"></option>')
         .join('') +
       '</datalist>' +
-      '<details><summary>商品原名、标价与预计时长</summary><div class="stack">' +
+
+      '<div><b>文件夹</b><div class="chips" id="groupPick">'+groupChips(x.groups)+'</div></div>'+
+      a('review', '个人简评', '写下评价或想法…') +
+      '<div class="between scoreRow"><b>个人评分<small>左半星 · 右整星</small></b><div class="row rating">' +
+      ratingInput() +
+      '</div></div>' +
+      f('tags', '标签', '逗号分隔，例如 HO1，青梅竹马，秘匿') +
+
+      '<div class="chips suggest">'+tagSuggestions()+'</div>'+
+      a('story', '模组概要', '粘贴 BOOTH 公开简介…') +
+
+      '<div class="sub" id="translatedNote"></div><button class="link" type="button" id="restoreStory" hidden>恢复日文原文</button>'+
+      '<details><summary>商品信息 · 价格与 SPLL</summary><div class="stack">'+
+      '<div class="two">'+f('price','日元价格','¥ 800')+f('spll','SPLL 编号','E……')+'</div>'+
       f('original', '商品原名') +
-      '<div class="three">' +
-      f('price', '标价') +
-      f('expected', '预计时长') +
-      f('loss', '撕卡率') +
-      '</div></div></details>' +
-      '<div class="two playedOnly">' +
+      a('buyNote', '购买备注（仅本机）', '例如等再贩、想和谁拼团…') +
+
+      '</div></details><details><summary>跑团信息 · 日期、人数与时长</summary><div class="stack">'+
+      '<div class="two">'+
       f('date', '跑团日期', '', 'type="date"') +
-      field(
-        '我的身份',
-        '<select id="frole">' +
-          opts(
-            [
-              ['PL', 'PL · 玩家'],
-              ['KP', 'KP · 守秘人'],
-              ['其他', '其他'],
-            ],
-            x.role,
-          ) +
-          '</select>',
-      ) +
-      '</div>' +
-      '<div class="three">' +
       f('system', '规则', 'CoC 6版') +
       f('players', '人数', '2PL') +
       f('hours', '实际时长（小时）', '4.5', 'inputmode="decimal"') +
+      f('expected', '预计时长') +
+      f('loss', '撕卡率') +
       '</div>' +
+      f('author', '手记署名', '选填') +
+
+      '</div></details><details><summary>封面与标题样式</summary><div class="stack">'+
       '<div class="between"><b>封面</b><button type="button" class="link" id="clearImg">移除封面</button></div><input type="file" id="file" hidden accept="image/jpeg,image/png,image/webp,image/gif"><button id="upload" type="button" class="upload"></button>' +
       field(
         '无图时的标题样式',
@@ -750,22 +639,14 @@ function edit(src, quick = false, destination) {
           ) +
           '</select>',
       ) +
-      f('tags', '角色 / HO / 标签', '如 HO1 · 青梅竹马 · 秘匿') +
-      a('story', '模组概要', '粘贴 BOOTH 公开简介…') +
-      '<div id="buyDetails" class="stack">' +
-      a('buyNote', '购买备注', '例如等再贩、想和谁拼团…') +
-      '</div><div class="stack playedOnly">' +
-      a('review', '个人简评', '记录这次跑团的感想…') +
-      '<div class="between scoreRow"><b>个人评分<small>左半星 · 右整星</small></b><div class="row rating">' +
-      ratingInput() +
-      '</div></div>' +
-      f('author', '手记署名', '选填') +
-      check('fshared', '加入公开清单', x.shared) +
-      '<div class="sub">公开需到「公开管理」导出并上传公开文件。购买备注不会转入手记。</div></div>' +
+
+      '</div></details><div class="row">'+
       check('ffav', '收藏模组', x.fav) +
+      check('fshared', '加入公开清单', x.shared) +
+      '</div>'+
       '<div class="formEnd">' +
       (!fresh ? '<button type="button" id="del" class="link red">删除记录</button>' : '') +
-      '<button type="button" id="cancel">取消</button><button class="primary" id="submit">保存记录</button></div></form>',
+      '<button type="button" id="cancel">取消</button><button class="primary" id="submit">保存</button></div></form>',
   );
   const repaint = () => {
     id('upload').innerHTML = x.image
@@ -775,7 +656,10 @@ function edit(src, quick = false, destination) {
     paintRating(x.rating);
   };
   boothInput(x, repaint);
-  configureShelfForm(src, initial);
+
+  bindSuggestions(id('ftags'));
+  const firstTarget=()=>$('#groupPick input:checked')?.value||'';
+  if(!quick)id('ftitle').focus();
   if (id('shopImport'))
     id('shopImport').onclick = () => {
       if (
@@ -783,7 +667,7 @@ function edit(src, quick = false, destination) {
         !confirm('切换到店铺导入将关闭当前表单，是否继续？')
       )
         return;
-      shopDialog(id('fbooth').value, id('fdest').value);
+      shopDialog(id('fbooth').value, firstTarget());
     };
   if (id('batch'))
     id('batch').onclick = () => {
@@ -792,7 +676,7 @@ function edit(src, quick = false, destination) {
         !confirm('切换到批量导入将关闭当前表单，是否继续？')
       )
         return;
-      batchDialog(id('fdest').value);
+      batchDialog(firstTarget());
     };
   repaint();
   id('cancel').onclick = closeModal;
@@ -828,17 +712,14 @@ function edit(src, quick = false, destination) {
     e.preventDefault();
     for (let k of rawFields) if (id('f' + k)) x[k] = id('f' + k).value.trim();
     if (!x.title) return toast('请填写模组名称');
-    x.shelf = asShelf(id('fdest')?.value);
+
+    x.groups=$$('#groupPick input:checked').map(b=>b.value);
     x.buyNote = id('fbuyNote').value;
     if (!x.booth) {
       x.shop = '';
       x.shopId = '';
     }
     x.shared = id('fshared').checked;
-    if (isShelf(x.shelf)) {
-      x.review = '';
-      x.author = '';
-    }
     x.fav = id('ffav').checked;
     x.design = +id('fdesign').value;
     let r = normalize({ ...x, booth: parseNo(x.booth) });
@@ -853,8 +734,6 @@ function edit(src, quick = false, destination) {
       r.shop = '';
     }
     if (x.booth && !r.booth) return toast('请填写数字编号或 BOOTH 商品链接');
-    if (isShelf(r.shelf) && r.booth && matchesRecord(r.booth, r.id))
-      return toast('这个编号已在手记或清单中，请直接编辑已有条目。');
     if (
       r.booth &&
       r.booth !== src?.booth &&
@@ -864,7 +743,7 @@ function edit(src, quick = false, destination) {
       return;
     try {
       await saveOne(r);
-      reset(r.shelf);
+      if(fresh&&!shown().some(y=>y.id===r.id))reset(r.groups[0]);
       closeModal();
       toast('已保存到本机');
     } catch (e) {
@@ -924,7 +803,7 @@ id('settings').onclick = () => {
   modal(
     '网站设置',
     '<form id="config" class="stack">' +
-      field('手记标题', input('setName', prefs.name, '我的跑团手记', 'maxlength="36" required')) +
+      field('手记标题', input('setName', prefs.name, '幕间手记', 'maxlength="36" required')) +
       field(
         '桌面每行卡片数',
         '<select id="columns">' +
@@ -992,11 +871,11 @@ id('data').onclick = () => {
     '数据备份',
     '<div class="stack"><h3>本机手记 · ' +
       records().length +
-      ' 篇 · 清单 ' +
-      (libraryRows().length - records().length) +
+      ' 篇 · 文件夹 ' +
+      folders.length +
       ' 项 · 收藏作者 ' +
       authorStars.length +
-      ' 位</h3><div class="note warn">完整备份包含手记、两个清单、收藏作者、封面和个人偏好。请自己保管，不要上传到公开仓库。</div><p class="sub">记录保存在当前浏览器，换设备、清除站点数据或更换网址之前，请先导出。支持导入旧版「幕间手记.json」。相同编号保留本机版本，新导入的记录默认不公开。</p><div class="two"><button id="backup">' +
+      ' 位</h3><div class="note warn">完整备份包含模组、文件夹、标签、排版方案、收藏作者、封面和个人偏好。请自己保管，不要上传到公开仓库。</div><p class="sub">记录保存在当前浏览器，换设备、清除站点数据或更换网址之前，请先导出。支持导入旧版「幕间手记.json」。相同记录 ID 保留本机版本，新导入的记录默认不公开。</p><div class="two"><button id="backup">' +
       icon('export') +
       '完整备份</button><button id="import">导入备份</button></div><input id="json" hidden type="file" accept=".json,application/json">' +
       check('styles', '同时恢复新版备份中的网站设置', false) +
@@ -1005,7 +884,8 @@ id('data').onclick = () => {
   id('backup').onclick = () =>
     download(
       asJSON({
-        version: 3,
+        version: 4,
+        folders, labels, layouts,
         privateBackup: true,
         prefs,
         posterPrefs,
@@ -1025,10 +905,17 @@ id('data').onclick = () => {
         old = Array.isArray(data),
         all = old ? data : data.records;
       if (!Array.isArray(all)) throw Error('未找到手记数据');
+
+      const full=data.privateBackup===true;
+      const imported=full&&Array.isArray(data.folders)?checkTree(data.folders):initialFolders;
+      const pristine=!records().length && JSON.stringify(folders)===JSON.stringify(initialFolders);
+      const merged=pristine?imported:checkTree([...folders,...imported.filter(f=>!folder(f.id))]);
+      const combined=unique([...labels,...(full?validStars(data.labels):[])]);
+      const plans=[...layouts,...(full?safeLayouts(data.layouts):[]).filter(p=>!layouts.some(x=>x.name===p.name))];
       let seen = new Set(libraryRows().map((x) => x.id)),
         fresh = [];
       for (let raw of all) {
-        let r = normalize(old ? { ...raw, system: raw.info, hours: raw.time } : raw);
+        let r = normalize(old ? { ...raw, system: raw.info, hours: raw.time } : raw,merged);
         if (seen.has(r.id)) continue;
         seen.add(r.id);
         r.shared = false;
@@ -1046,22 +933,20 @@ id('data').onclick = () => {
             (starred.length ? '合并收藏作者。' : '') +
             (style ? '同时恢复网站设置。' : ''),
         )
-      )
-        return;
-      if (style) {
-        let p = cleanPrefs(data.prefs),
-          pp = cleanPoster(data.posterPrefs);
-        await write({ prefs: p, posterPrefs: pp });
-        prefs = p;
-        posterPrefs = pp;
-        if (data.theme) setTheme(data.theme);
+      ) return;
+      const next={
+        local:[...fresh,...local],removed:removed.filter(k=>!fresh.some(x=>x.id===k)),
+        authorStars:unique([...authorStars,...starred]),folders:merged,labels:combined,layouts:plans
+      };
+      if(style){ next.prefs=cleanPrefs(data.prefs);next.posterPrefs=cleanPoster(data.posterPrefs) }
+      await write(next);
+      ({local,removed,authorStars,folders,labels,layouts}=next);
+      onlineView=false;
+      if(style){
+        prefs=next.prefs;posterPrefs=next.posterPrefs;
+        if(data.theme)setTheme(data.theme);
         applyPrefs();
       }
-      if (starred.length) await storeAuthors([...authorStars, ...starred]);
-      await save(
-        [...fresh, ...local],
-        removed.filter((k) => !fresh.some((x) => x.id === k)),
-      );
       reset();
       closeModal();
       toast('已导入 ' + fresh.length + ' 篇记录');
@@ -1075,7 +960,7 @@ function publication() {
   modal(
     '公开管理',
     '<div class="stack"><div class="between"><h3 id="pubCount"></h3><button class="link" id="visit">查看线上版本 ↗</button></div>' +
-      '<div class="note">只导出勾选的整篇记录，包含封面、HO、署名与简评。请先检查剧透和转载许可。未勾选的本机内容不会写进公开文件。</div>' +
+      '<div class="note">只导出勾选的模组，包含封面、标签、标价、编号、署名与简评。文件夹、原文副本和购买备注不公开。请先检查剧透和转载许可。未勾选的本机内容不会写进公开文件。</div>' +
       '<div class="checklist">' +
       (rows
         .map(
@@ -1123,7 +1008,7 @@ function publication() {
     if (!pubOK) throw Error('未成功读取线上版本，请联网刷新后再导出');
     let selected = records()
       .filter((r) => r.shared)
-      .map(normalize);
+      .map(r=>{const {buyNote,sourceStory,groups,...entry}=normalize(r);return {...entry,groups:[]}});
     if (!selected.length && !confirm('清单为空，上传将清空线上展示。确定下载吗？')) return;
     let blob = asJSON({
       version: 2,
@@ -1152,14 +1037,18 @@ async function boot() {
     stored;
   try {
     await useDB();
-    [local, removed, stored, posterPrefs, authorStars] = await Promise.all(
-      ['local', 'removed', 'prefs', 'posterPrefs', 'authorStars'].map(read),
+
+    let groupData,tagData,planData;
+    [local, removed, stored, posterPrefs, authorStars,groupData,tagData,planData] = await Promise.all(
+      ['local','removed','prefs','posterPrefs','authorStars','folders','labels','layouts'].map(read)
     );
+    folders=checkTree(groupData);labels=validStars(tagData);layouts=safeLayouts(planData);
     authorStars = validStars(authorStars);
-    local = (local || []).map(normalize);
+    local = (local || []).map(x=>normalize(x));
     removed = removed || [];
     posterPrefs = posterPrefs || {};
   } catch {
+    db=null;
     local = [];
     authorStars = [];
     removed = [];
@@ -1186,8 +1075,9 @@ async function boot() {
   render();
   id('notice').textContent = msg.join(' ');
   id('notice').hidden = !msg.length;
-  for (let b of $$('header button')) b.disabled = false;
+  for (let b of $$('header button,aside button,.toolbar button')) b.disabled = false;
 }
-for (let b of $$('header button')) b.disabled = true;
+for (let b of $$('header button,aside button,.toolbar button')) b.disabled = true;
 initCatalog();
 boot();
+

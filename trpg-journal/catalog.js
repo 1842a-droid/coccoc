@@ -2,8 +2,6 @@
 let byAuthor = '',
   authorStars = [];
 const isShelf = (value) => value === 'want' || value === 'bought';
-const asShelf = (value) => (isShelf(value) ? value : 'played');
-const shelfName = (x) => (x === 'want' ? '待买' : x === 'bought' ? '已买 / 待跑' : '跑团手记');
 const validShop = (s) => typeof s === 'string' && /^[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/.test(s);
 const currentTheme = () => (document.documentElement.dataset.theme === 'night' ? 'night' : 'day');
 const validStars = (v) =>
@@ -27,51 +25,7 @@ function initCatalog() {
   setTheme(currentTheme());
   id('theme').onclick = () => setTheme(currentTheme() === 'night' ? 'day' : 'night');
   id('authors').onclick = authorDialog;
-  id('manage').onclick = manageRows;
-}
-function visibleSource() {
-  return !onlineView && isShelf(filter) ? libraryRows().filter((x) => x.shelf === filter) : scope();
-}
-function boothLink(x) {
-  return x.booth
-    ? '<a class="linkout" href="https://booth.pm/zh-cn/items/' +
-        esc(x.booth) +
-        '" target="_blank" rel="noopener noreferrer">BOOTH #' +
-        esc(x.booth) +
-        ' ↗</a>'
-    : '';
-}
-function destinationField(key, v) {
-  return field(
-    '保存到',
-    '<select id="' +
-      key +
-      '">' +
-      opts(
-        [
-          ['played', '跑团手记'],
-          ['want', '待买清单'],
-          ['bought', '已买 / 待跑'],
-        ],
-        asShelf(v),
-      ) +
-      '</select>',
-  );
-}
-function configureShelfForm(src, initial) {
-  const dest = id('fdest');
-  function change() {
-    const kind = dest?.value || initial,
-      purchase = isShelf(kind);
-    $$('.playedOnly').forEach((el) => (el.hidden = purchase));
-    id('buyDetails').hidden = !purchase;
-    id('fhours').parentElement.hidden = purchase;
-    id('fhours').parentElement.parentElement.className = purchase ? 'two' : 'three';
-    id('submit').textContent = purchase ? '保存至' + shelfName(kind) : '保存记录';
-    if (!purchase && isShelf(src?.shelf) && !id('fdate').value) id('fdate').value = today();
-  }
-  if (dest) dest.onchange = change;
-  change();
+  initLibrary();
 }
 function starMarkup(i, n) {
   return (
@@ -107,7 +61,7 @@ function knownCreators() {
   return [
     ...new Set(
       [
-        ...(onlineView ? published : libraryRows()).map((x) => x.creator),
+        ...scope().map((x) => x.creator),
         ...(onlineView ? [] : authorStars),
       ].filter(Boolean),
     ),
@@ -241,68 +195,6 @@ function authorDialog() {
   redraw();
   id('writerQuery').focus();
 }
-function renderCatalog(rows) {
-  const buying = isShelf(filter),
-    context = id('context');
-  for (let k of ['want', 'bought']) {
-    const count = onlineView ? 0 : local.filter((x) => x.shelf === k).length;
-    id(k + 'Count').textContent = count || '';
-    $('[data-filter="' + k + '"]').hidden = onlineView;
-  }
-  id('poster').hidden = buying;
-  id('manage').hidden = onlineView;
-  id('authors').classList.toggle('on', !!byAuthor);
-  id('new').innerHTML = icon('plus') + (buying ? '加模组' : '写记录');
-  id('sort').querySelector('[value="rating"]').disabled = buying;
-
-  for (const [k, label] of [
-    ['desc', '最新加入'],
-    ['asc', '最早加入'],
-  ])
-    id('sort').querySelector('[value="' + k + '"]').textContent = buying
-      ? label
-      : k === 'desc'
-        ? '日期倒序'
-        : '日期正序';
-  context.hidden = !(byAuthor || buying);
-  context.replaceChildren();
-  if (byAuthor) {
-    const name =
-      byAuthor === '*' ? '收藏的作者' : byAuthor === '!' ? '未填作者' : byAuthor.slice(1);
-    const b = document.createElement('button');
-    b.className = 'link chosen';
-    b.innerHTML = '<span>' + esc(name) + '</span>' + icon('x');
-    b.title = '清除作者筛选';
-    b.onclick = () => {
-      byAuthor = '';
-      render();
-    };
-    context.append(b);
-  }
-  if (!context.hidden) {
-    let n = document.createElement('span');
-    n.textContent = (buying ? shelfName(filter) + ' · 仅本机 · ' : '') + rows.length + ' 个模组';
-    context.append(n);
-    if (buying) {
-      const existing = byAuthor.startsWith('=')
-        ? libraryRows().find((x) => x.creator === byAuthor.slice(1) && validShop(x.shopId))
-        : null;
-      const link = document.createElement('button');
-      link.className = 'link shopShortcut';
-      link.textContent = '按店铺导入 ↗';
-      link.onclick = () =>
-        shopDialog(existing ? 'https://' + existing.shopId + '.booth.pm/' : '', filter);
-      context.append(link);
-      if (rows.length) {
-        const manage = document.createElement('button');
-        manage.className = 'link';
-        manage.textContent = '批量管理';
-        manage.onclick = manageRows;
-        context.append(manage);
-      }
-    }
-  }
-}
 function parseShop(text) {
   const v = String(text || '')
     .trim()
@@ -340,10 +232,10 @@ function shopDialog(url = '', dest = 'want') {
       '<button id="readShop">读取店铺</button></div><p class="sub" id="shopMsg" role="status">自动翻页，预选可能的模组。未识别的商品可手动勾选。跳过已记录、需验证或不可见的商品。</p>' +
       '<div id="catalog" hidden class="stack"><div class="between"><b id="storeName"></b><div class="row"><button class="link" id="likely">仅选模组</button><button class="link" id="every">全选</button><button class="link" id="none">清空</button></div></div>' +
       '<div class="between bulkDest"><span>统一设置已勾选项</span><select id="shopDest" aria-label="统一设置已勾选项">' +
-      shopTargets(isShelf(dest) ? dest : 'want') +
+      opts(folderOptions(),dest) +
       '</select><button class="link" id="setTargets">应用</button></div>' +
       '<div class="checklist" id="products"></div>' +
-      check('enrich', '逐个补全简介和封面（较慢，每次最多 120 个）', false) +
+      translationField() + check('enrich', '逐个补全简介和封面（较慢，每次最多 120 个）', false) +
       '<p class="sub">快速导入保存名称、作者、价格和编号。之后可在编辑页点「获取」补全资料。</p>' +
       '<div class="between"><span class="sub" id="picked"></span><button class="primary" id="bringShop">加入所选</button></div></div></div>',
   );
@@ -359,6 +251,7 @@ function shopDialog(url = '', dest = 'want') {
     catalog = id('catalog'),
     destField = id('shopDest'),
     enrich = id('enrich');
+  bindTranslation(()=>{ if(id('translation').value)enrich.checked=true });
   let items = [],
     seen,
     slug = '',
@@ -370,10 +263,10 @@ function shopDialog(url = '', dest = 'want') {
   function count() {
     const checked = items.filter((i) => i.box.checked),
       n = checked.length;
-    const summary = ['want', 'bought', 'played']
+    const summary = folderOptions().map(([k])=>k)
       .map((k) => {
         const qty = checked.filter((i) => i.target.value === k).length;
-        return qty ? (k === 'bought' ? '已买' : shelfName(k)) + ' ' + qty : '';
+        return qty ? (k?groupName(k):'未分组') + ' ' + qty : '';
       })
       .filter(Boolean);
     id('picked').textContent =
@@ -423,7 +316,7 @@ function shopDialog(url = '', dest = 'want') {
     label.append(box, info);
     const target = document.createElement('select');
     target.setAttribute('aria-label', p.title + ' 加入位置');
-    target.innerHTML = shopTargets(destField.value);
+    target.innerHTML = opts(folderOptions(),destField.value);
     target.onchange = () => {
       box.checked = true;
       count();
@@ -507,13 +400,14 @@ function shopDialog(url = '', dest = 'want') {
   bring.onclick = async () => {
     const selection = items.filter((i) => i.box.checked);
     if (!selection.length || working) return;
-    const full = enrich.checked;
+    const mode=id('translation').value;
+    const full = enrich.checked || !!mode;
     if (full && selection.length > 120) {
       toast('一次最多补全 120 个。可取消补全，一次加入全部。');
       return;
     }
     const drafts = [];
-    let incomplete = 0;
+    let incomplete = 0, untranslated=0;
     lock(true);
     try {
       for (const { p, target } of selection) {
@@ -526,7 +420,7 @@ function shopDialog(url = '', dest = 'want') {
             '正在补全 ' + (drafts.length + 1) + ' / ' + selection.length + ' · ' + p.title;
           try {
             const detail = await fetchItem(p.id, signal);
-            draft = draftOf(detail, drafts.length);
+            draft = {...draftOf(detail, drafts.length),price:detail.price||draft.price,spll:detail.spll||draft.spll};
             if (detail.images.length) draft.image = await fetchArt(detail, 0, signal);
             if (detail.warning) incomplete++;
           } catch (e) {
@@ -534,18 +428,19 @@ function shopDialog(url = '', dest = 'want') {
             incomplete++;
           }
         }
-        drafts.push(normalize({ ...draft, shelf: asShelf(target.value), shopId: slug }));
+        if (mode && !(await translateDraft(draft,mode,signal))) untranslated++;
+        drafts.push(normalize({ ...draft, groups: idsFor(target.value), shopId: slug }));
       }
       if (signal.aborted) return;
       await save([...drafts, ...local]);
       if (signal.aborted) return;
       closeModal();
-      reset(drafts[0].shelf);
+      reset(drafts.every(x=>x.groups[0]===drafts[0].groups[0])?drafts[0].groups[0]:'all');
       toast(
         '已按选择加入 ' +
           drafts.length +
           ' 个模组' +
-          (incomplete ? '，其中 ' + incomplete + ' 个资料不完整' : ''),
+          (incomplete ? '，其中 ' + incomplete + ' 个资料不完整' : '') + (untranslated?'，'+untranslated+' 个未翻译':''),
       );
     } catch (e) {
       if (!signal.aborted) {
@@ -554,16 +449,6 @@ function shopDialog(url = '', dest = 'want') {
       }
     }
   };
-}
-function shopTargets(value) {
-  return opts(
-    [
-      ['want', '待买'],
-      ['bought', '已买 / 待跑'],
-      ['played', '跑团手记'],
-    ],
-    value,
-  );
 }
 async function deleteRecords(rows) {
   if (onlineView || !rows.length || rows.some((r) => r.demo)) return;
@@ -583,63 +468,7 @@ async function deleteRecords(rows) {
     local.filter((r) => !ids.has(r.id)),
     [...new Set([...removed, ...ids])],
   );
+  resetSelection();
   closeModal();
   toast('已从本机删除 ' + rows.length + ' 条' + (released ? '，线上内容未改动' : ''));
-}
-function manageRows() {
-  const rows = shown().filter((x) => !x.demo);
-  if (onlineView || !rows.length) return toast('当前没有可管理的本机记录');
-  const buying = isShelf(filter);
-  modal(
-    '批量管理',
-    '<div class="stack"><div class="between"><label class="check"><input id="allRows" type="checkbox">全选当前结果</label><span class="sub" id="marked"></span></div><div class="checklist">' +
-      rows
-        .map((x, i) =>
-          check(
-            'manage' + i,
-            esc(x.title) + (x.booth ? ' <small>#' + esc(x.booth) + '</small>' : ''),
-            false,
-          ),
-        )
-        .join('') +
-      '</div><div class="formEnd"><button id="deleteMany" class="link red">删除所选</button>' +
-      (buying
-        ? '<button id="moveMany" class="primary">' +
-          (filter === 'want' ? '标为已买' : '移回待买') +
-          '</button>'
-        : '') +
-      '</div></div>',
-  );
-  const boxes = $$('.checklist input'),
-    all = id('allRows'),
-    del = id('deleteMany'),
-    move = id('moveMany');
-  const chosen = () => rows.filter((x, i) => boxes[i].checked);
-  function update() {
-    let n = chosen().length;
-    all.indeterminate = n > 0 && n < rows.length;
-    all.checked = n === rows.length;
-    id('marked').textContent = '已选 ' + n + ' / ' + rows.length;
-    del.disabled = !n;
-    if (move) move.disabled = !n;
-  }
-  boxes.forEach((b) => (b.onchange = update));
-  all.onchange = () => {
-    boxes.forEach((b) => (b.checked = all.checked));
-    update();
-  };
-  update();
-  del.onclick = () => deleteRecords(chosen()).catch(fail);
-  if (move)
-    move.onclick = async () => {
-      const ids = new Set(chosen().map((x) => x.id)),
-        shelf = filter === 'want' ? 'bought' : 'want';
-      try {
-        await save(local.map((r) => (ids.has(r.id) ? { ...r, shelf } : r)));
-        closeModal();
-        toast('已移入' + shelfName(shelf) + ' · ' + ids.size + ' 个');
-      } catch (e) {
-        fail(e);
-      }
-    };
 }

@@ -1,37 +1,52 @@
 <!doctype html>
 <html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#faf9f6"><meta name="referrer" content="no-referrer">
-<title>幕间 · 跑团手记</title><link rel="icon" href="mark.svg">
+<meta name="theme-color" content="#ffffff"><meta name="referrer" content="no-referrer">
+<title>幕间手记 · 模组库</title><link rel="icon" href="mark.svg?v=40">
 <script>try{if(localStorage.getItem('interlude:theme')==='night')document.documentElement.dataset.theme='night'}catch{}</script>
-<link rel="stylesheet" href="style.css?v=35">
-<script src="poster.js?v=35" defer></script><script src="booth.js?v=35" defer></script><script src="catalog.js?v=35" defer></script><script src="app.js?v=35" defer></script>
+<link rel="stylesheet" href="style.css?v=40">
+<script src="covers.js?v=40" defer></script>
+<script src="poster.js?v=40" defer></script>
+<script src="booth.js?v=40" defer></script>
+<script src="catalog.js?v=40" defer></script>
+<script src="organize.js?v=40" defer></script>
+<script src="pool.js?v=40" defer></script>
+<script src="app.js?v=40" defer></script>
 </head><body>
-<header><div class="wrap top">
-<div class="identity"><button id="home" class="brand" title="返回全部手记"><img src="mark.svg" width="27" height="30" alt=""><span id="journalName">我的跑团手记</span></button>
-<div id="counts" class="counts"></div></div>
-<div class="controls row">
-<button id="theme" class="icon" aria-label="切换夜间模式" title="切换夜间模式"></button>
-<button id="quick" data-icon="import">BOOTH 导入</button>
-<button class="primary" id="new" data-icon="plus">写记录</button>
-<button id="more" class="icon" aria-label="更多" title="更多" aria-expanded="false" data-icon="more"></button>
-<nav hidden id="menu"><button id="settings" data-icon="settings">网站设置</button><button id="manage" data-icon="list">批量管理</button><button id="publish" data-icon="book">公开管理</button><button id="data" data-icon="export">数据备份</button></nav>
-</div></div></header>
-<main class="wrap">
+<button hidden id="shade" aria-label="收起侧栏"></button>
+<aside id="rail">
+<button id="home" class="brand" title="返回全部模组"><img src="mark.svg?v=40" width="40" height="40" alt=""><span><strong id="journalName">幕间手记</strong><small>TRPG JOURNAL</small></span></button>
+<div class="scroller">
+<div id="shortcuts"></div>
+<button class="railItem" id="authors" data-icon="users">作者</button>
+<section><div class="between railHead">文件夹<button class="icon" id="newFolder" title="新建文件夹" aria-label="新建文件夹" data-icon="plus"></button></div><div id="folders"></div></section>
+<section><div class="between railHead">标签<button class="icon" id="newTag" title="管理标签" aria-label="管理标签" data-icon="plus"></button></div><div id="tags"></div></section>
+</div>
+<div class="railFoot"><button id="more" aria-expanded="false" data-icon="settings">设置与备份</button><button id="theme" class="icon"></button>
+<nav hidden id="menu"><button id="settings" data-icon="settings">网站设置</button><button id="publish" data-icon="book">公开管理</button><button id="data" data-icon="export">数据备份</button></nav></div>
+</aside>
+<main>
 <div id="notice" hidden></div>
-<div class="tools">
-<div class="filter" id="filters"><button data-filter="all">全部<span id="num"></span></button><button data-filter="PL">PL</button><button data-filter="KP">KP</button><button data-filter="fav">收藏</button><button data-filter="want">待买<span id="wantCount"></span></button><button data-filter="bought">已买 / 待跑<span id="boughtCount"></span></button></div>
-<div class="row query">
-<label class="search" data-icon="search"><input id="search" type="search" placeholder="名称、作者或编号" aria-label="搜索名称、作者或编号"></label>
-<button type="button" id="authors" class="link" data-icon="user" title="按作者筛选、收藏作者">作者</button>
-<label class="sort" data-icon="sort"><select id="sort" aria-label="排序"><option value="desc">日期倒序</option><option value="asc">日期正序</option><option value="rating">评分最高</option><option value="title">模组名称</option></select></label>
-<div class="row switch"><button data-icon="grid" title="卡片视图" aria-label="卡片视图" id="grid"></button><button data-icon="list" title="列表视图" aria-label="列表视图" id="list"></button></div>
-<button id="poster" data-icon="export">导出长图</button>
+<header>
+<button id="drawer" class="icon" aria-label="打开侧栏" data-icon="menu"></button>
+<label class="search" data-icon="search"><input type="search" id="search" aria-label="搜索模组" placeholder="搜索模组、作者、标签或编号"><kbd>/</kbd></label>
+<button id="pool" data-icon="car">拼车</button>
+<button id="quick" data-icon="upload"><span>BOOTH <span class="wideText">导入</span></span></button>
+<button class="primary" id="new" data-icon="plus">新建<span class="wideText">模组</span></button>
+</header>
+<div class="bar">
+<div class="heading"><h1 id="heading"></h1><span id="num"></span><button class="icon" id="folderEdit" title="编辑当前文件夹" aria-label="编辑当前文件夹" data-icon="more" hidden></button></div>
+<div class="toolbar row">
+<label class="sort" data-icon="sort"><select id="sort" aria-label="排序"><option value="updated">最近更新</option><option value="desc">日期倒序</option><option value="asc">日期正序</option><option value="rating">评分最高</option><option value="title">模组名称</option></select></label>
+<div class="switch row"><button data-icon="grid" aria-label="卡片视图" title="卡片视图" id="grid"></button><button data-icon="list" aria-label="列表视图" title="列表视图" id="list"></button></div>
+<i></i><button id="manage" data-icon="check">多选</button>
+<button id="poster" data-icon="export">导出图片</button>
 </div></div>
 <div id="context" hidden></div>
+<div id="batchBar" hidden></div>
 <div id="cards"></div>
 <div id="demoBar" hidden><span></span><button class="link" id="hideDemo">隐藏示例</button></div>
-<footer><span>幕间 &nbsp; / &nbsp; TRPG Journal</span><a href="https://fonts.zeoseven.com/" target="_blank" rel="noopener">ZeoSeven Fonts ↗</a></footer>
+<footer id="counts"></footer>
 </main>
 <dialog id="box"><div class="modalHead"><h2></h2><button data-icon="x" id="close" class="icon" aria-label="关闭"></button></div><div id="body"></div></dialog>
 <div id="toast" role="status"></div></body></html>

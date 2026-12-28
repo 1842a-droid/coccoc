@@ -67,140 +67,85 @@ async function loadFace(i, text = '幕间手记') {
   );
   if (!result.length) throw Error('未找到该字体');
 }
-const coverNames = ['月海', '花信', '山岚', '落日', '藤色', '墨夜'];
-const identities = [
-  ['#1c3046', '#e3dec8', '#9ab1c1'],
-  ['#efdfd8', '#723932', '#b5574b'],
-  ['#d5dcd4', '#1a403a', '#476958'],
-  ['#efdac0', '#8e392b', '#d16d47'],
-  ['#d9d6e1', '#403752', '#7c708e'],
-  ['#333737', '#f0ebe2', '#a2b8b4'],
+
+const templates=['书页','留白','笺纸','侧栏','墨夜','横版','星图夜航','樱色邮戳','薄荷手账','剧院票根','侦探卷宗','藤花信笺','暗房胶片','海岸画报'];
+const prints=[
+  ['#fffefa','#eae8e3','#97463d'],['#ffffff','#eeeeee','#333c42'],
+  ['#f9f4e9','#e8e1d5','#936244'],['#f5f5f0','#dcded9','#527264'],
+  ['#202426','#171a1c','#deca9f'],['#fffefa','#eae8e3','#446781'],
+  ['#202d50','#101932','#ecd298'],['#fff9f6','#f4dfe1','#b55b70'],
+  ['#f4fbf7','#d5e9e1','#327365'],['#fff6dd','#712b3a','#98394c'],
+  ['#ece3cd','#3a4141','#974637'],['#fdfaff','#e1dbef','#8463ab'],
+  ['#27272a','#161519','#f6ae73'],['#fffdf1','#91cfd2','#1d7088']
 ];
-function drawType(canvas, x, ti, ix = 0) {
-  const c = canvas.getContext('2d'),
-    i = x.design || 0,
-    [bg, fg, ink] = identities[i];
-  c.save();
-  c.scale(canvas.width / 900, canvas.height / 494);
-  let seed = 80771 + i;
-  function rand() {
-    seed = (seed * 16807) % 2147483647;
-    return seed / 2147483647;
-  }
-  function dot(x, y, r, col) {
-    c.fillStyle = col;
-    c.beginPath();
-    c.arc(x, y, r, 0, 2 * Math.PI);
-    c.fill();
-  }
-  function line(x, y, x2, y2, col, w = 1) {
-    c.strokeStyle = col;
-    c.lineWidth = w;
-    c.beginPath();
-    c.moveTo(x, y);
-    c.lineTo(x2, y2);
-    c.stroke();
-  }
-  function mountain(y, a, shade, shift) {
-    c.fillStyle = shade;
-    c.beginPath();
-    c.moveTo(0, 500);
-    let z = 0;
-    for (let j = 0; j <= 906; j += 3) {
-      z = 0.88 * z + (rand() - 0.5) * 5;
-      c.lineTo(j, y + Math.cos(j / 130 + shift) * a + Math.cos(j / 43 + shift) * a * 0.22 + z);
-    }
-    c.lineTo(906, 500);
-    c.fill();
-  }
-  c.fillStyle = bg;
-  c.fillRect(0, 0, 900, 494);
-  if (i === 0 || i === 5) {
-    for (let j = 0; j < 165; j++) dot(rand() * 900, rand() * 345, rand() * 1.6, ink);
-    dot(450, 122, 37, fg);
-    dot(463, 110, 35, bg);
-    line(688, 69, 577, 135, ink, 1);
-    line(193, 170, 146, 198, ink, 0.8);
-    mountain(383, 16, '#36485a', 1);
-    mountain(398, 15, '#24394c', 4);
-    c.fillStyle = '#142536';
-    c.fillRect(0, 409, 900, 85);
-    for (let j = 0; j < 270; j++) {
-      const u = rand() * 900,
-        v = 410 + rand() * 82;
-      line(u, v, u + rand() * 57, v, (Math.abs(u - 435) < 40 ? fg : ink) + '56', rand() * 1.9);
-    }
-  } else if (i === 1 || i === 4) {
-    for (let j = 0; j < 32; j++) {
-      let u = j % 2 ? rand() * 250 : 650 + rand() * 250,
-        v = rand() * 494,
-        r = rand() * 19 + 5;
-      c.save();
-      c.translate(u, v);
-      c.rotate(rand() * 5);
-      c.fillStyle = ink + '55';
-      c.beginPath();
-      c.moveTo(0, 0);
-      c.quadraticCurveTo(-r * 0.8, -r * 0.4, -r * 0.3, -r * 1.6);
-      c.lineTo(0, -r * 1.26);
-      c.lineTo(r * 0.3, -r * 1.52);
-      c.quadraticCurveTo(r * 0.76, -r * 0.7, 0, 0);
-      c.fill();
+function decorate(c,card,t,ink,bg){
+  const {x,y,h}=card;
+  c.save();c.translate(x,y);
+  c.beginPath();c.rect(0,0,1020,h);c.clip();
+  c.strokeStyle=ink;c.fillStyle=ink;c.lineWidth=2;
+  function dot(x,y,r,color=ink){c.fillStyle=color;c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill()}
+  function line(x,y,u,v){c.beginPath();c.moveTo(x,y);c.lineTo(u,v);c.stroke()}
+  function star(x,y,r){c.fillStyle=ink;c.beginPath();for(let j=0;j<8;j++){const a=j*Math.PI/4,R=j%2?r*.28:r;c.lineTo(x+R*Math.sin(a),y+R*Math.cos(a))}c.fill()}
+  if(t===6){
+    c.strokeStyle=ink+'70';c.strokeRect(22,22,976,h-44);
+    for(let j=0;j<65;j++)dot((j*179)%1020,(j*211)%h,1+j%2,ink+'55');
+    const pts=[[342,34],[415,56],[507,28],[570,78],[633,43],[708,62]];
+    pts.forEach(([a,b],j)=>{if(j)line(...pts[j-1],a,b);star(a,b,j%2?7:12)});
+    for(let x of [22,998])for(let y of [22,h-22])star(x,y,15);
+  }else if(t===7){
+    for(let k=0;k<2;k++){
+      c.save();if(k)c.translate(0,h-14);c.strokeStyle=ink+'8a';c.lineWidth=14;
+      for(let x=-20;x<1040;x+=56)line(x,15,x+19,0);
       c.restore();
     }
-    c.strokeStyle = ink;
-    c.lineWidth = 2.6;
-    c.strokeRect(407, 90, 86, 56);
-    line(407, 90, 450, 124, ink, 2.6);
-    line(450, 124, 493, 90, ink, 2.6);
-    dot(450, 121, 6, ink);
-    for (let j = 0; j < 3; j++) {
-      c.beginPath();
-      c.moveTo(645, 388 + j * 10);
-      c.bezierCurveTo(690, 367 + j * 10, 709, 414 + j * 10, 777, 380 + j * 10);
-      c.strokeStyle = ink + '91';
-      c.lineWidth = 1.4;
-      c.stroke();
+    c.lineWidth=2;c.strokeStyle=ink+'70';
+    for(let j=0;j<2;j++){c.beginPath();c.arc(665,24,55+j*9,0,Math.PI*2);c.stroke()}
+    for(let j=0;j<4;j++){c.beginPath();c.moveTo(424,32+9*j);c.bezierCurveTo(488,3+9*j,525,78+9*j,630,37+9*j);c.stroke()}
+    for(let j=0;j<24;j++){
+      c.beginPath();c.ellipse(j%2?995:25,(j*81)%h,7,15,j,0,7);c.fillStyle=ink+'44';c.fill();
     }
-    c.beginPath();
-    c.arc(766, 398, 49, 0, 2 * Math.PI);
-    c.stroke();
-    c.beginPath();
-    c.arc(766, 398, 44, 0, 2 * Math.PI);
-    c.stroke();
-  } else {
-    dot(450, 108, 47, i === 2 ? '#f5f2e0' : '#cf6b43');
-    mountain(370, 45, ink + '3a', 0.2);
-    mountain(404, 53, ink + '64', 2.3);
-    mountain(437, 42, ink + 'b3', 5.2);
-    mountain(467, 37, fg, 1.5);
-    for (let k = 0; k < 4; k++) {
-      c.save();
-      c.translate(580 + rand() * 151, 65 + rand() * 95);
-      c.strokeStyle = fg;
-      c.lineWidth = 2;
-      c.beginPath();
-      c.moveTo(-10, -4);
-      c.quadraticCurveTo(-2, -3, 0, 3);
-      c.quadraticCurveTo(2, -4, 12, -7);
-      c.stroke();
+  }else if(t===8){
+    c.strokeStyle=ink+'16';for(let j=0;j<h;j+=38)line(0,j,1020,j);
+    for(let j=0;j<1020;j+=38)line(j,0,j,h);
+    for(let j=0;j<h;j+=62)dot(23,j+28,9,bg);
+    c.save();c.rotate(-.08);c.fillStyle=ink+'55';c.fillRect(325,21,338,47);c.restore();
+  }else if(t===9){
+    c.lineWidth=4;c.strokeRect(19,19,982,h-38);
+    c.lineWidth=1.6;c.strokeRect(28,28,964,h-56);
+    c.setLineDash([10,8]);line(103,26,103,h-26);c.setLineDash([]);
+    for(let y of [0,h])dot(103,y,21,bg);
+    for(let x of [0,1020])dot(x,h/2,23,bg);
+    for(let j=0;j<72;j++){const x=737+3*j;c.fillRect(x,h-53,1+(j*7)%3,17)}
+  }else if(t===10){
+    c.fillStyle='#00000009';for(let j=0;j<h;j+=9)c.fillRect(0,j,1020,1);
+    for(let y of [62,h-62])dot(32,y,14,bg);
+    c.save();c.translate(503,54);c.rotate(-.075);c.strokeRect(-118,-27,236,54);
+    c.font='bold 23px monospace';c.fillStyle=ink;c.textAlign='center';c.fillText('CASE  FILE',0,8);c.restore();
+    c.fillStyle=ink;c.fillRect(70,h-34,200,5);c.fillRect(281,h-34,33,5)
+  }else if(t===11){
+    c.strokeStyle=ink+'60';c.strokeRect(20,20,980,h-40);
+    for(let side of [0,1]){
+      c.save();if(side){c.translate(1020,h);c.rotate(Math.PI)}
+      for(let j=0;j<13;j++){
+        const x=100+j*38,v=(j*47)%88;
+        c.strokeStyle=ink+'77';line(x,0,x,v);
+        for(let k=0;k<7;k++){c.beginPath();c.ellipse(x+(k%2?6:-6),v-k*8,6,13,k%2?-.66:.66,0,7);c.fillStyle=ink+'5b';c.fill()}
+      }
       c.restore();
     }
+  }else if(t===12){
+    for(let x of [13,978])for(let j=0;j<h;j+=50){c.fillStyle='#f6ead6';c.fillRect(x,j+11,28,20)}
+    c.fillStyle=ink;c.fillRect(70,17,880,3);c.fillRect(70,h-20,880,3);
+  }else if(t===13){
+    dot(516,0,77,'#ffaf64');
+    for(let j=0;j<4;j++){
+      c.lineWidth=6;c.strokeStyle=ink+['44','66','88','aa'][j];c.beginPath();
+      for(let x=0;x<=1020;x+=4)c.lineTo(x,h-14-j*10+Math.sin(x/57+j)*8);c.stroke()
+    }
+    c.fillStyle=ink;c.fillRect(0,0,18,h)
   }
-  c.fillStyle = fg;
-  c.textAlign = 'center';
-  c.textBaseline = 'middle';
-  c.font = '400 ' + (x.title.length > 10 ? 46 : 65) + 'px ' + fontCSS(ti);
-  let str = Array.from(x.title);
-  const title = str.length > 17 ? str.slice(0, 16).join('') + '…' : str.join('');
-  c.letterSpacing = '7px';
-  c.fillText(title, 450, 237, 745);
-  c.letterSpacing = '3px';
-  c.font = 'italic 23px Georgia,serif';
-  c.fillText('No. ' + String(ix + 1).padStart(2, '0'), 450, 316);
   c.restore();
 }
-const templates = ['书页', '留白', '笺纸', '侧栏', '墨夜', '横版'];
 const colors = ['#97463d', '#43607a', '#527264', '#945c78', '#a5783c', '#535569', '#22221f'];
 const defaultsPoster = {
   template: 0,
@@ -211,6 +156,7 @@ const defaultsPoster = {
   gap: 1.75,
   columns: 1,
   cover: 'full',
+  price:false,
   meta: true,
   story: true,
   review: true,
@@ -221,7 +167,7 @@ const defaultsPoster = {
 function cleanPoster(value) {
   let p = { ...defaultsPoster },
     v = value || {};
-  for (let k of ['meta', 'story', 'review', 'rating', 'tags', 'head'])
+  for (let k of ['price','meta', 'story', 'review', 'rating', 'tags', 'head'])
     if (typeof v[k] === 'boolean') p[k] = v[k];
   for (let k of ['titleFont', 'bodyFont'])
     if (Number.isInteger(v[k]) && fontList[v[k]]) p[k] = v[k];
@@ -280,17 +226,13 @@ async function planPoster(rows, p, name, alive) {
   const m = document.createElement('canvas').getContext('2d'),
     commands = [],
     cards = [];
-  const t = p.template,
-    dark = t === 4,
-    simple = t === 1,
-    note = t === 2,
-    ticket = t === 3,
-    side = t === 5;
-  const fg = dark ? '#f5f0e7' : '#262621',
-    muted = dark ? '#bbb9ae' : '#696962',
-    accent = dark ? '#deca9f' : p.color;
-  const paper = dark ? '#202426' : note ? '#f9f4e9' : ticket ? '#f5f5f0' : '#fffefa';
-  const bg = dark ? '#171a1c' : note ? '#e8e1d5' : ticket ? '#dcded9' : '#eae8e3';
+
+  const t=p.template,
+    dark=[4,6,12].includes(t),
+    simple=t===1, note=[2,7,11].includes(t),
+    ticket=[3,9].includes(t), side=[5,10,12,13].includes(t);
+  const [paper,bg]=prints[t];
+  const fg=dark?'#f8f3ec':'#292735',muted=dark?'#cac8d7':'#696772',accent=p.color;
   const cols = Math.min(p.columns, rows.length),
     w = 1080 * cols,
     maxH = Array(cols).fill(30);
@@ -448,11 +390,12 @@ async function planPoster(rows, p, name, alive) {
     );
     y += 12;
     const info = [
-      r.role,
+      ...r.groups.filter(folder).map(groupName),
       r.system,
       r.players,
       r.hours ? duration(r.hours) : '',
       r.booth ? 'BOOTH #' + r.booth : '',
+      r.spll?'SPLL:'+r.spll:'',
     ].filter(Boolean);
     if (p.meta && (r.creator || r.shop))
       flow(
@@ -474,6 +417,7 @@ async function planPoster(rows, p, name, alive) {
         p.bodyFont,
         muted,
       );
+    if(p.price && r.price)flow('价格  '+r.price,titleLeft,titleWidth,p.size,Math.ceil(p.size*1.55),p.bodyFont,accent);
     if (p.tags && r.tags)
       flow(
         r.tags,
@@ -547,8 +491,9 @@ async function planPoster(rows, p, name, alive) {
     for (let r of cards)
       if (r.y < bottom && r.y + r.h >= top) {
         c.beginPath();
-        c.roundRect(r.x, r.y, 1020, r.h, 0);
+        c.roundRect(r.x, r.y, 1020, r.h, [6,8,11,13].includes(t)?24:0);
         c.fill();
+        if(t>=6)decorate(c,r,t,accent,bg);
       }
     for (let cmd of commands)
       if (cmd.y < bottom && cmd.y + cmd.h >= top) {
@@ -624,6 +569,33 @@ async function exportPNG(plan, progress) {
   return new Blob(chunks, { type: 'image/png' });
 }
 
+function portable(p){
+  return {...p,titleFont:p.titleFont===16?1:p.titleFont,bodyFont:p.bodyFont===16?0:p.bodyFont};
+}
+const safeFile=s=>s.replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').trim().slice(0,64)||'模组';
+// PNG bytes are already compressed. A stored ZIP avoids repeated download prompts.
+async function pngArchive(entries){
+  const data=[],directory=[];
+  const le16=n=>new Uint8Array([n&255,n>>>8&255]);
+  const le32=n=>u32(n).reverse();
+  const date=new Date();
+  let offset=0;
+  if(entries.length>65535)throw Error('图片太多，请分批导出');
+  for(const {name,blob} of entries){
+    const path=new TextEncoder().encode(name);
+    const bytes=new Uint8Array(await blob.arrayBuffer());
+    let crc=0xffffffff;
+    for(let j=0;j<bytes.length;j++)crc=crcTable[(crc^bytes[j])&255]^(crc>>>8);
+    const common=[le16(20),le16(2048),le16(0),le16(date.getHours()*2048+date.getMinutes()*32+(date.getSeconds()>>1)),
+      le16((date.getFullYear()-1980)*512+(date.getMonth()+1)*32+date.getDate()),le32(~crc),le32(blob.size),le32(blob.size),le16(path.length),le16(0)];
+    data.push(le32(0x04034b50),...common,path,blob);
+    directory.push(le32(0x02014b50),le16(20),...common,le16(0),le16(0),le16(0),le32(0),le32(offset),path);
+    offset+=30+path.length+blob.size;
+  }
+  const dir=new Blob(directory);
+  if(offset+dir.size>0xffffffff)throw Error('文件超过 4 GB，请分批导出');
+  return new Blob([...data,dir,le32(0x06054b50),le32(0),le16(entries.length),le16(entries.length),le32(dir.size),le32(offset),le16(0)],{type:'application/zip'});
+}
 function studio(one) {
   if (!scope().length && !one) return toast('先添加一篇记录，再导出长图');
   let p = cleanPoster({
@@ -637,32 +609,44 @@ function studio(one) {
     seq = 0,
     timer,
     stopped = false;
-  const ranges = one
-    ? [
-        ['one', '当前单篇'],
-        ['all', '全部记录'],
-      ]
-    : [
-        ['all', examples ? '全部示例' : '全部记录'],
-        ['filtered', '当前筛选'],
-        ['public', '仅公开清单'],
-      ];
-  modal(
-    '排版与导出',
-    '<div class="split"><div class="side stack">' +
-      field('导出范围', '<select id="range">' + opts(ranges, one ? 'one' : 'all') + '</select>') +
-      '<div class="note" id="scopeNote"></div><div class="field">排版模板<div class="samples">' +
+
+  let separate=false,zipMode=false,index=0,finalStyle;
+  const ranges=[
+    ...(one?[['one','当前模组']]:[]),
+    ...(selected.size?[['picked','已勾选的模组']]:[]),
+    ['filtered','当前分组与筛选'],['all','全部模组'],['public','仅公开清单']
+  ];
+  const bools=['price','head','meta','rating','tags','story','review'];
+  const titleFor=(range,r)=>{
+    if(range==='all')return '全部模组';
+    if(range==='public')return '公开清单';
+    if(currentFolder()&&r.every(x=>visibleSource().some(y=>y.id===x.id)))return groupName();
+    if(range==='filtered'&&filter==='all')return groupName();
+    if(filter==='fav'||filter==='none')return groupName();
+    const common=r[0]?.groups?.find(k=>folder(k)&&r.every(x=>x.groups.includes(k)));
+    return common?groupName(common):'全部模组';
+  };
+  modal('导出图片',
+    '<div class="split"><div class="side stack">'+
+    '<div id="mode"><button id="long">合成长图</button><button id="each">逐张 PNG</button><button id="zipMode">打包 ZIP</button></div>'+
+    '<div class="two">'+field('导出范围','<select id="range">'+opts(ranges,ranges[0][0])+'</select>')+
+    field('图片题头',input('headline','','分组名','maxlength="80"'))+'</div>'+
+    '<div class="note" id="scopeNote"></div><div class="sub" id="saveHelp" hidden>若浏览器拦截连续下载，可允许多文件下载，或用预览区的「保存本张」单独补存。</div>'+
+    '<div class="row" id="btnPlans"><select id="plans" aria-label="我的排版方案"></select><button id="addPlan">保存方案</button><button class="link red" id="deletePlan" hidden>删除</button></div>'+
+    '<details id="templateMenu"><summary>排版模板 · <span id="styleName"></span></summary><div class="samples">'+
       templates
         .map(
           (s, i) =>
             '<button class="sampleBtn" data-t="' +
             i +
-            '"><span class="mini" aria-hidden="true"><i></i><b></b><em></em></span>' +
+            '"><canvas width="200" height="222" aria-hidden="true"></canvas>' +
             s +
             '</button>',
         )
         .join('') +
-      '</div></div>' +
+
+      '</div></details>' +
+      '<details><summary>字体、颜色与布局</summary><div class="stack">' +
       '<div class="palette row">' +
       colors
         .map(
@@ -721,9 +705,11 @@ function studio(one) {
           '</select>',
       ) +
       '</div>' +
+      '</div></details>'+
       '<div class="checks">' +
       [
-        ['head', '手记页眉'],
+        ['head', '显示题头'],
+        ['price','价格'],
         ['meta', '基本信息 / 署名'],
         ['rating', '星级评分'],
         ['tags', 'HO / 标签'],
@@ -734,7 +720,8 @@ function studio(one) {
         .join('') +
       '</div>' +
       '<button class="link" id="resetStyle">恢复默认排版</button></div>' +
-      '<div class="preview"><div class="between previewTop"><b>图片预览</b><span id="dimensions"></span></div><div id="sheets"></div></div></div>' +
+
+      '<div class="preview"><div class="between previewTop"><b>图片预览</b><div class="shotNav" hidden><button id="prev" class="icon" aria-label="上一张">‹</button><span id="page"></span><button class="icon" id="next" aria-label="下一张">›</button></div><button class="link" id="onePNG" hidden>保存本张</button><span id="dimensions"></span></div><div id="sheets"></div></div></div>'+
       '<div class="between actionBar"><span class="sub" id="progress"></span><button id="png" class="primary" disabled>' +
       icon('export') +
       '保存 PNG</button></div>',
@@ -754,12 +741,21 @@ function studio(one) {
     plan = null;
     dl.disabled = true;
     let range = id('range').value;
-    rows =
-      range === 'one'
-        ? [one]
-        : range === 'filtered'
-          ? shown()
-          : sorted(scope().filter((r) => range !== 'public' || r.shared));
+
+    rows=range==='one'?[one]:range==='picked'?pickedRows():range==='filtered'?shown():sorted(scope().filter(x=>range!=='public'||x.shared));
+    index=Math.min(index,Math.max(rows.length-1,0));
+    const singleSet=separate&&rows.length>1;
+    id('onePNG').hidden=!singleSet;
+    id('onePNG').disabled=true;
+    id('saveHelp').hidden=!singleSet||zipMode;
+    $('.shotNav').hidden=!singleSet;
+    id('page').textContent=(index+1)+' / '+rows.length;
+    id('headline').placeholder=titleFor(range,singleSet?[rows[index]]:rows);
+    id('long').classList.toggle('active',!separate);
+    id('each').classList.toggle('active',separate&&!zipMode);
+    id('zipMode').classList.toggle('active',zipMode);
+    dl.innerHTML=icon('export')+(zipMode?'保存 ZIP':singleSet?'逐张保存 PNG':'保存 PNG');
+    id('styleName').textContent=templates[p.template];
     Object.assign(p, {
       color: id('pc').value,
       titleFont: +id('pt').value,
@@ -769,8 +765,8 @@ function studio(one) {
       columns: +id('cols').value,
       cover: id('crop').value,
     });
-    for (let k of ['head', 'meta', 'rating', 'tags', 'story', 'review']) p[k] = id('p' + k).checked;
-    id('cols').disabled = rows.length < 2;
+    for (let k of bools) p[k] = id('p' + k).checked;
+    id('cols').disabled = rows.length < 2 || separate;
     id('size').textContent = p.size + ' px';
     id('gap').textContent = p.gap;
     $$('.sampleBtn').forEach((b) => b.classList.toggle('active', +b.dataset.t === p.template));
@@ -779,7 +775,7 @@ function studio(one) {
     id('scopeNote').classList.toggle('warn', priv > 0);
     id('scopeNote').textContent =
       rows.length +
-      ' 篇，合成 1 张图' +
+      (zipMode?' 个模组，打包 ZIP':singleSet?' 个模组，逐张下载':' 个模组，合成 1 张图') +
       (priv ? ' · 含 ' + priv + ' 篇仅本机记录，请留意分享范围。' : examples ? ' · 虚构示例' : '');
     preview.replaceChildren();
     id('dimensions').textContent = '';
@@ -799,7 +795,7 @@ function studio(one) {
         await Promise.all([
           loadFace(
             style.titleFont,
-            prefs.name + '模组概要个人简评' + set.map((x) => x.title).join(''),
+            id('headline').value +id('headline').placeholder+ '模组概要个人简评' + set.map((x) => x.title).join(''),
           ).catch((e) => {
             failed = e.message;
             style.titleFont = 1;
@@ -819,7 +815,7 @@ function studio(one) {
                     x.author,
                     x.creator,
                     x.shop,
-                    x.role,
+                    x.groups.map(groupName).join(''),x.price,x.spll,
                     x.booth,
                   ].join(''),
                 )
@@ -830,7 +826,9 @@ function studio(one) {
           }),
         ]);
         if (!alive()) return;
-        let result = await planPoster(set, style, prefs.name, alive);
+
+        finalStyle=style;
+        const result=await planPoster(singleSet?[set[index]]:set,style,id('headline').value.trim()||id('headline').placeholder,alive);
         if (!alive() || !result) return;
         let scale = Math.min(1, 930 / result.w, 13000 / result.h);
         // For very tall exports show a readable crop and the last record instead of a hairline.
@@ -857,9 +855,10 @@ function studio(one) {
         id('dimensions').textContent = result.w + ' × ' + result.h + ' px';
         state.textContent = failed
           ? '网络字体不可用，已改用系统字体'
-          : rows.length + ' 篇 · 1 张 PNG';
+          : rows.length + (zipMode?' 张 PNG · ZIP':singleSet?' 张 PNG':' 项 · 1 张 PNG');
         state.title = failed;
         plan = result;
+        id('onePNG').disabled=false;
         dl.disabled = false;
       } catch (e) {
         if (alive()) state.textContent = e.message;
@@ -885,14 +884,71 @@ function studio(one) {
       toast('无法读取该字体文件');
     }
   };
-  $$('.side input:not([type=file]),.side select').forEach((b) => (b.oninput = update));
-  $$('.sampleBtn').forEach(
-    (b) =>
-      (b.onclick = () => {
-        p.template = +b.dataset.t;
-        update();
-      }),
-  );
+
+  $$('.side input:not([type=file]),.side select:not(#plans)').forEach(b=>b.oninput=update);
+  id('long').onclick=()=>{separate=zipMode=false;update()};
+  id('each').onclick=()=>{separate=true;zipMode=false;update()};
+  id('zipMode').onclick=()=>{separate=zipMode=true;update()};
+  const filename=(row,j)=>String(j+1).padStart(3,'0')+'-'+safeFile(row.title)+'.png';
+  id('onePNG').onclick=async()=>{
+    if(!plan)return;
+    const v=seq;
+    try{
+      const blob=await exportPNG(plan,()=>{});
+      if(v===seq&&!stopped)download(blob,filename(rows[index],index));
+    }catch(e){fail(e)}
+  };
+  id('prev').onclick=()=>{index=(index+rows.length-1)%rows.length;update()};
+  id('next').onclick=()=>{index=(index+1)%rows.length;update()};
+  function listPlans(value=''){
+    id('plans').innerHTML=opts([['','我的排版方案'],...layouts.map((x,i)=>[i,x.name])],value);
+    id('deletePlan').hidden=value==='';
+  }
+  function applyPlan(settings,heading=''){
+    p=cleanPoster(settings);
+    for(const [k,name] of Object.entries({pc:'color',pt:'titleFont',pb:'bodyFont',ps:'size',pg:'gap',cols:'columns',crop:'cover'}))id(k).value=p[name];
+    id('headline').value=heading;
+    for(const k of bools)id('p'+k).checked=p[k];
+    update();
+  }
+  id('plans').onchange=e=>{
+    id('deletePlan').hidden=!e.target.value;
+    const item=layouts[e.target.value];
+    if(item)applyPlan(item.settings,item.heading);
+  };
+  id('addPlan').onclick=async()=>{
+    const name=prompt('为这套排版命名',layouts[id('plans').value]?.name||templates[p.template])?.trim().slice(0,50);
+    if(!name)return;
+    if(layouts.some(x=>x.name===name)&&!confirm('替换同名方案？'))return;
+    const next=[{name,settings:portable(p),heading:id('headline').value.trim()},...layouts.filter(x=>x.name!==name)];
+    try{await write({layouts:next});layouts=next;listPlans('0');toast('排版方案已保存')}catch(e){fail(e)}
+  };
+  id('deletePlan').onclick=async()=>{
+    if(!confirm('删除这套排版方案？'))return;
+    const next=layouts.filter((_,i)=>String(i)!==id('plans').value);
+    try{await write({layouts:next});layouts=next;listPlans()}catch(e){fail(e)}
+  };
+  listPlans();
+  const menu=id('templateMenu');
+  menu.ontoggle=async()=>{
+    if(!menu.open||menu.dataset.drawn)return;
+    menu.dataset.drawn='1';
+    for(const button of $$('.sampleBtn')){
+      if(stopped)return;
+      const t=+button.dataset.t;
+      const previewRow={...sample[t%6],title:'幕间手记',review:'记录旅途与相遇',story:'在暮色降临前，收到一封来信。',groups:[]};
+      const samplePlan=await planPoster([previewRow],{...defaultsPoster,template:t,color:prints[t][2],head:false},'',()=>!stopped);
+      if(!samplePlan)return;
+      const c=button.querySelector('canvas').getContext('2d');
+      c.scale(200/samplePlan.w,222/samplePlan.h);await samplePlan.paint(c,0,samplePlan.h);
+    }
+  };
+  for(const b of $$('.sampleBtn'))b.onclick=()=>{
+    p.template=+b.dataset.t;
+    id('pc').value=prints[p.template][2];
+    menu.open=false;
+    update();
+  };
   $$('.palette button').forEach(
     (b) =>
       (b.onclick = () => {
@@ -900,35 +956,47 @@ function studio(one) {
         update();
       }),
   );
-  id('resetStyle').onclick = () => {
-    posterPrefs = {};
-    write({ posterPrefs }).catch(fail);
-    studio(one);
-  };
-  dl.onclick = async () => {
-    if (!plan) return;
-    let current = plan,
-      settings = { ...p },
-      title = rows.length === 1 ? rows[0].title : prefs.name + '-' + rows.length + '篇',
-      v = seq;
-    dl.disabled = true;
-    state.textContent = '生成中…';
-    try {
-      const blob = await exportPNG(current, (n) => {
-        if (v === seq) state.textContent = '生成中 ' + n + '%';
-      });
-      if (stopped || v !== seq) return;
-      download(blob, title + '.png');
-      if (settings.titleFont === 16) settings.titleFont = 1;
-      if (settings.bodyFont === 16) settings.bodyFont = 0;
-      posterPrefs = settings;
-      write({ posterPrefs }).catch(fail);
-      state.textContent = '已生成 PNG · ' + (blob.size / 1048576).toFixed(2) + ' MB';
-    } catch (e) {
-      state.textContent = e.message;
-    } finally {
-      if (v === seq) dl.disabled = false;
-    }
+
+  id('resetStyle').onclick=()=>{listPlans();applyPlan(defaultsPoster);posterPrefs={};write({posterPrefs}).catch(fail)};
+  dl.onclick=async()=>{
+    if(!plan||dl.disabled)return;
+    const current=plan,v=seq,settings=portable(p),set=rows,sty=finalStyle,range=id('range').value;
+    const batch=zipMode||(separate&&set.length>1),custom=id('headline').value.trim();
+    const title=safeFile(set.length===1?set[0].title:custom||titleFor(range,set))+(set.length>1?'-'+set.length+'项':'');
+    const alive=()=>!stopped&&v===seq;
+    dl.disabled=true;state.textContent='生成中…';
+    try{
+      let blob;
+      if(batch){
+        const entries=[];
+        for(const [j,row] of set.entries()){
+          if(!alive())return;
+          state.textContent='生成图片 '+(j+1)+' / '+set.length;
+          const item=j===index?current:await planPoster([row],sty,custom||titleFor(range,[row]),alive);
+          if(!item||!alive())return;
+          const file=await exportPNG(item,()=>{});
+          if(!file)throw Error('图片生成失败，请重试');
+          if(!alive())return;
+          if(zipMode)entries.push({name:filename(row,j),blob:file});
+          else{
+            download(file,filename(row,j));
+            if(j+1<set.length)await new Promise(resolve=>setTimeout(resolve,350));
+          }
+        }
+        if(!alive())return;
+        if(!zipMode){
+          state.textContent='已请求下载 '+set.length+' 张 PNG，请核对下载列表';
+          posterPrefs=settings;write({posterPrefs}).catch(fail);return;
+        }
+        state.textContent='正在打包…';
+        blob=await pngArchive(entries);
+      }else blob=await exportPNG(current,n=>{if(alive())state.textContent='生成中 '+n+'%'});
+      if(!alive())return;
+      download(blob,title+(batch?'.zip':'.png'));
+      posterPrefs=settings;write({posterPrefs}).catch(fail);
+      state.textContent='已生成 '+(batch?'ZIP':'PNG')+' · '+(blob.size/1048576).toFixed(2)+' MB';
+    }catch(e){if(alive())state.textContent=e.message}
+    finally{if(alive())dl.disabled=false}
   };
   update();
 }
