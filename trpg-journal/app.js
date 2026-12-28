@@ -810,11 +810,13 @@ function cleanPrefs(p) {
   a.showDemo = p.showDemo !== false;
   return a;
 }
+id('readerSettings').onclick = () => openReaderSettings();
 id('translationSettings').onclick = () => openTranslationSettings();
 id('settings').onclick = () => {
   modal(
     '网站设置',
     '<form id="config" class="stack">' +
+      '<button type="button" class="between" id="configReader">BOOTH 导入设置<span class="sub">免油猴 ›</span></button>' +
       '<button type="button" class="between" id="configTranslation">翻译设置<span class="sub">' + esc(translatorLabel()) + ' ›</span></button>' +
       field('手记标题', input('setName', prefs.name, '幕间手记', 'maxlength="36" required')) +
       field(
@@ -857,6 +859,7 @@ id('settings').onclick = () => {
       check('demoCheck', '没有记录时预览虚构示例', prefs.showDemo) +
       '<p class="sub">标题、网站字体、强调色与默认视图会随公开文件一起导出。示例和长图排版偏好仅在本机保留。</p><button class="primary">保存设置</button></form>',
   );
+  id('configReader').onclick=()=>openReaderSettings();
   id('configTranslation').onclick=()=>openTranslationSettings(()=>{
     id('configTranslation').querySelector('span').textContent=translatorLabel()+' ›';
   });
@@ -1095,5 +1098,6 @@ async function boot() {
 }
 for (let b of $$('header button,aside button,.toolbar button')) b.disabled = true;
 initCatalog();
-boot();
+boot().then(setupRelayLink);
+window.addEventListener("hashchange",setupRelayLink);
 

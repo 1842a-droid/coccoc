@@ -1,0 +1,184 @@
+'use strict';
+const relayStorage='interlude:booth-relay';
+const defaultRelay='';
+const deployBooth='https://deploy.workers.cloudflare.com/?url=https://github.com/1842a-droid/coccoc/tree/main/worker';
+function relayOrigin(value){
+  let raw=String(value||'').trim();
+  if(!raw)return '';
+  if(!raw.includes('://'))raw='https://'+raw;
+  let url;
+  try{url=new URL(raw)}catch{throw Error('请填写完整的 Worker 地址。')}
+  if(url.protocol!=='https:'||url.port||url.username||url.password||url.search||url.hash||url.pathname!=='/'||
+    !/^[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev$/i.test(url.hostname))
+    throw Error('请填入 https://名称.账号.workers.dev ，无需添加路径或密钥。');
+  return url.origin;
+}
+function loadRelay(){
+  try{return relayOrigin(localStorage.getItem(relayStorage)??defaultRelay)}catch{return defaultRelay}
+}
+let boothRelay=loadRelay();
+
+async function requestRelay(origin,path,signal){
+  const cancel=new AbortController(),stop=()=>cancel.abort();
+  if(signal?.aborted)throw Error('已取消');
+  signal?.addEventListener('abort',stop,{once:true});
+  const timeout=setTimeout(stop,path==='/status'?12000:37000);
+  try{
+    const res=await fetch(origin+'/v1'+path,{mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',
+      redirect:'error',cache:'no-store',signal:cancel.signal});
+    if(!res.ok){
+      let problem;
+      try{problem=(await res.json())?.error}catch{}
+      throw Error(typeof problem==='string'?problem.slice(0,170):'读取服务返回 HTTP '+res.status+'。');
+    }
+    if(path.includes('/image/'))return await res.blob();
+    if(!res.headers.get('content-type')?.includes('application/json'))throw Error('地址未运行手记的 BOOTH 服务。');
+    return await res.json();
+  }catch(e){
+    if(signal?.aborted)throw Error('已取消');
+    if(cancel.signal.aborted)throw Error('读取服务超时。请稍后重试或改用手动导入。');
+    if(e.name==='TypeError')throw Error('无法连接读取服务，请核对 Worker 地址、部署状态及当前网络。');
+    if(e.name==='SyntaxError')throw Error('读取服务返回格式不正确，请核对部署版本。');
+    throw e;
+  }finally{clearTimeout(timeout);signal?.removeEventListener('abort',stop)}
+}
+function relayItem(d,no){
+  if(d?.id!==no||typeof d.name!=='string'||!d.name||d.is_adult||d.is_placeholder)throw Error('商品资料不完整。');
+  const template=document.createElement('template');
+  template.innerHTML=typeof d.html==='string'?d.html:'';
+  const root=template.content,parts=[];
+  for(const el of root.querySelectorAll('section.shop__text')){
+    const h=el.querySelector('h2'),label=h?.textContent.trim()||'';
+    h?.remove();
+    for(const b of el.querySelectorAll('br'))b.replaceWith('\n');
+    const body=el.textContent.trim();
+    if(body)parts.push({label,body:body.slice(0,16000)});
+  }
+  return {
+    id:no,title:d.name,shop:String(d.shop?.name||''),shopId:parseShop(d.shop?.url),
+    price:d.price??'',summary:String(d.description||''),variants:boothVariants(d,root),parts,
+    warning:!d.html?'未能读取商品正文，已保留基本资料。':'',
+    images:Array.isArray(d.images)?d.images.slice(0,40).map(p=>({thumb:String(p?.thumb||'')})):[]
+  };
+}
+function relayShop(slug,page,source){
+    const base='https://'+slug+'.booth.pm/';
+    const template = document.createElement('template');
+    template.innerHTML = source;
+    const root = template.content,
+      list = [],
+      seen = new Set();
+    let excluded = 0;
+    const cards = root.querySelectorAll('[data-item]');
+    if (!cards.length) throw Error('未找到公开的商品列表，请检查店铺网址或访问权限。');
+    for (const card of cards) {
+      let p;
+      try {
+        p = JSON.parse(card.getAttribute('data-item'));
+      } catch {
+        continue;
+      }
+      const id = String(p?.id);
+      if (
+        !/^[1-9]\d{0,9}$/.test(id) ||
+        !p.name ||
+        seen.has(id) ||
+        p.shop?.url?.replace(/\/?$/, '/') !== base
+      )
+        continue;
+      seen.add(id);
+      if (p.is_adult || p.is_placeholder || /R[- ]?18\b/i.test(p.name)) {
+        excluded++;
+        continue;
+      }
+      list.push({
+        id,
+        title: String(p.name).slice(0, 350),
+        shop: String(p.shop.name || slug).slice(0, 160),
+        price: String(p.price ?? '').slice(0, 80),
+        variants: boothVariants(p),
+        category: String(p.category?.name?.ja || p.category?.name?.en || '').slice(0, 80),
+        shopId: slug,
+      });
+    }
+    if (!seen.size) throw Error('无法识别这页的商品，未导入。');
+    const next = root.querySelector('a[rel~="next"]')?.getAttribute('href');
+    let more = false;
+    if (next) {
+      const u = new URL(next, base);
+      if (u.origin !== new URL(base).origin || Number(u.searchParams.get('page')) !== page + 1)
+        throw Error('店铺分页格式已变化，请检查下一页。');
+      more = true;
+    }
+    return { list, more, excluded };
+  }
+
+async function relayReader(path,signal){
+  const progress=id('readerProgress'),image=path.includes('/image/'),shop=path.startsWith('/shop/');
+  if(progress){
+    progress.textContent='正在读取'+(image?'封面':shop?'店铺目录':'商品资料和正文')+'…';
+    progress.hidden=false;
+  }
+  try{
+    const data=await requestRelay(boothRelay,path,signal);
+    if(image)return data;
+    const [,kind,ref,page]=path.split('/');
+    if(kind==='shop')return relayShop(ref,Number(page),data?.html||'');
+    return relayItem(data,ref);
+  }finally{if(progress)progress.hidden=true}
+}
+
+function openReaderSettings(address=boothRelay,parentSignal){
+  if(id('relayPanel'))return;
+  if(!box.open)setDrawer(false);
+  const panel=document.createElement('dialog'),life=new AbortController();
+  panel.id='relayPanel';
+  panel.setAttribute('aria-labelledby','relayHeading');
+  panel.innerHTML='<div class="modalHead"><h2 id="relayHeading">BOOTH 导入设置</h2>'+
+    '<button type="button" class="icon" aria-label="关闭" id="relayClose">'+icon('x')+'</button></div>'+
+    '<div class="translatorBody stack">'+
+    '<p class="sub">手机和电脑都能用。连接自己的 Cloudflare Worker 后，粘贴链接即可导入，无需浏览器扩展。</p>'+
+    field('读取服务地址',input('relayURL',address,'https://名称.账号.workers.dev','inputmode="url" spellcheck="false" autocomplete="off"'))+
+    '<p class="sub">只向该地址请求公开的商品编号、图片序号或店铺目录。请只连接可信服务。地址仅保存在当前浏览器。</p>'+
+    '<details><summary>还没有读取服务？</summary><div class="sub">'+
+    '登录 Cloudflare 后，<a class="linkout" href="'+deployBooth+'" target="_blank" rel="noopener noreferrer">部署 BOOTH 服务 ↗</a>。部署完成后打开生成的 workers.dev 网址，点击「在幕间手记中启用」，也可以直接把地址填到上方。'+
+    '<br>已有油猴时可以继续使用<a class="linkout" href="./booth-reader.user.js" target="_blank" rel="noopener">读取脚本 ↗</a>。也可从文件或文本手动导入。</div></details>'+
+    '<div class="sub" id="relayMessage" role="status"></div></div>'+
+    '<div class="translatorFoot formEnd"><button class="link" id="relayOff">停用服务</button>'+
+    '<button class="primary" id="relayConnect">连接并保存</button></div>';
+  document.body.append(panel);
+  const url=id('relayURL'),status=id('relayMessage'),connect=id('relayConnect'),off=id('relayOff');
+  off.hidden=!boothRelay;
+  function close(){life.abort();panel.close();panel.remove()}
+  parentSignal?.addEventListener('abort',close,{once:true,signal:life.signal});
+  function commit(origin){
+    try{localStorage.setItem(relayStorage,origin)}catch{throw Error('无法保存地址，请允许浏览器存储。')}
+    boothRelay=origin;
+    close();
+    document.dispatchEvent(new Event('interlude:booth-change'));
+    toast(origin?'已连接读取服务，可粘贴 BOOTH 链接。':'已停用服务，可使用脚本或手动导入。');
+  }
+  off.onclick=()=>{try{commit('')}catch(e){status.textContent=e.message}};
+  panel.oncancel=e=>{e.preventDefault();close()};
+  id('relayClose').onclick=close;
+  connect.onclick=async()=>{
+    try{
+      const origin=relayOrigin(url.value);
+      if(!origin)throw Error('请先填写 Worker 地址。');
+      connect.disabled=url.disabled=off.disabled=true;
+      status.textContent='正在连接读取服务…';
+      const response=await requestRelay(origin,'/status',life.signal);
+      if(response?.reader!=='coccoc-booth'||response.version!==1)throw Error('请使用幕间手记专用的 BOOTH 服务。');
+      if(!life.signal.aborted)commit(origin);
+    }catch(e){status.textContent=e.message}
+    finally{connect.disabled=url.disabled=off.disabled=false}
+  };
+  url.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();connect.click()}};
+  panel.showModal();
+}
+function setupRelayLink(){
+  if(!location.hash.startsWith('#booth-reader='))return;
+  const raw=new URLSearchParams(location.hash.slice(1)).get('booth-reader');
+  history.replaceState(null,'',location.pathname+location.search);
+  try{openReaderSettings(relayOrigin(raw))}catch(e){toast(e.message)}
+}

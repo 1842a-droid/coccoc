@@ -327,9 +327,9 @@ function shopDialog(url = '', dest = 'want') {
     items.push({ p, box, target });
   }
   button.onclick = async () => {
-    if (!installed() || document.documentElement.dataset.boothShop !== '1') {
-      if (!installed()) id('readerHelp').open = true;
-      msg.textContent = '按店铺导入需要读取脚本 v1.2.0 或更高版本。更新后请刷新手记。';
+    if (!boothRelay && (!installed() || document.documentElement.dataset.boothShop !== '1')) {
+      if (!installed()) id('readerSetup').click();
+      msg.textContent = '请连接 BOOTH 读取服务或使用读取脚本 v1.2.0 以上版本。';
       return;
     }
     const v = parseShop(urlField.value);
@@ -354,7 +354,7 @@ function shopDialog(url = '', dest = 'want') {
         msg.textContent = '正在读取第 ' + next + ' 页… 已找到 ' + items.length + ' 件新商品';
         const data = await fetchReader('/shop/' + slug + '/' + next, signal);
         if (signal.aborted) return;
-        if (!Array.isArray(data?.list)) throw Error('无法解析店铺，请更新读取脚本。');
+        if (!Array.isArray(data?.list)) throw Error('未能识别店铺目录。');
         for (const p of data.list) {
           if (!/^[1-9]\d{0,9}$/.test(p.id) || p.shopId !== slug || typeof p.title !== 'string')
             continue;

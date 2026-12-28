@@ -105,19 +105,19 @@ function matchesRecord(no, skip) {
   return libraryRows().find((x) => x.booth === no && x.id !== skip);
 }
 function installed() {
-  return document.documentElement.dataset.boothReader === '1';
+  return !!boothRelay || document.documentElement.dataset.boothReader === '1';
 }
 function readerV2() {
-  return document.documentElement.dataset.boothReaderProtocol === '2';
+  return !!boothRelay || document.documentElement.dataset.boothReaderProtocol === '2';
 }
-const notRunning = '已安装脚本的话，请检查扩展权限后刷新手记。';
+const notRunning = '请先连接 BOOTH 读取服务、安装读取脚本或使用手动导入。';
 function readerStatus() {
   return (
     '<div id="readerBar" class="sub" role="status"><span id="connection"></span>' +
     '<a hidden id="readerUpdate" class="linkout" href="./booth-reader.user.js" target="_blank" rel="noopener">更新读取脚本 ↗</a>' +
-    '<span id="readerProgress" hidden></span>' +
+    '<button type="button" class="link" id="readerSetup">导入设置</button><span id="readerProgress" hidden></span>' +
     '<button type="button" class="link" id="checkReader">重新检测</button></div>' +
-    '<details id="readerHelp"><summary>脚本设置与权限</summary><div class="sub">' +
+    '<details id="readerHelp"><summary>其他方式 · 油猴脚本</summary><div class="sub">' +
     '请在打开手记的浏览器里确认「幕间手记 · BOOTH 读取」已启用。脚本只在手记页运行，商品页无需启用。<br>' +
     '电脑 Chrome 或 Edge 请打开扩展管理 → Tampermonkey → 详情，开启「允许用户脚本」，并允许扩展访问 1842a-droid.github.io。' +
     '找不到开关可查看<a target="_blank" rel="noopener" href="https://www.tampermonkey.net/faq.php?locale=zh_CN&amp;q=Q209">油猴权限说明 ↗</a>。保存正在编辑的内容后刷新手记。<br>' +
@@ -132,21 +132,24 @@ function monitorReader(controller) {
   function update() {
     const ready = installed();
     const { boothReader, boothReaderVersion } = document.documentElement.dataset;
-    status.textContent = ready
+    status.textContent = boothRelay ? '已配置 BOOTH 读取服务' : ready
       ? '读取脚本已连接 · v' + (boothReaderVersion || '1.0.0')
       : boothReader === 'no-api'
         ? '脚本已运行，但没有联网权限'
-        : '本页未检测到读取脚本';
-    const variantsReady=document.documentElement.dataset.boothVariants==='1';
+        : '未连接 BOOTH 读取服务';
+    const variantsReady=!!boothRelay||document.documentElement.dataset.boothVariants==='1';
     id('readerUpdate').hidden = !ready || variantsReady;
     if(ready&&!variantsReady)status.textContent+=' · 读取版本请更新至 v1.3.0';
     check.hidden = help.hidden = ready;
+    id('readerSetup').textContent=ready?'导入设置':'连接服务 · 免油猴';
     if (ready) {
       help.open = false;
       const hint = id('boothHint');
       if (hint?.textContent === notRunning) hint.textContent = '';
     }
   }
+  id('readerSetup').onclick=()=>openReaderSettings(boothRelay,controller.signal);
+  document.addEventListener('interlude:booth-change',update,{signal:controller.signal});
   check.onclick = () => {
     update();
     if (!installed()) help.open = true;
@@ -165,6 +168,7 @@ function monitorReader(controller) {
   update();
 }
 async function fetchReader(path, signal) {
+  if(boothRelay)return relayReader(path,signal);
   if (!installed()) throw Error(notRunning);
   if (signal?.aborted) throw Error('已取消');
   const key = crypto.randomUUID(),
@@ -556,7 +560,7 @@ function boothInput(x, paint, quick) {
     } catch (e) {
       if (area.isConnected && seq === current) {
         hint.textContent = e.message;
-        if (!installed()) id('readerHelp').open = true;
+        if (!installed()) {id('manual').open=true;id('readerSetup').focus()}
         else if (readerV2()) id('manual').open = true;
       }
     }
@@ -623,8 +627,8 @@ function batchDialog(dest = 'played') {
       .filter(Boolean);
     if (!lines.length || lines.length > 20) return toast('请填写 1 到 20 条链接或编号。');
     if (!installed()) {
-      id('readerHelp').open = true;
-      return toast(notRunning);
+      id('readerSetup').click();
+      return;
     }
     const withArt = id('batchPics').checked, mode=importEngine();
     const issue=missingEngine(mode);

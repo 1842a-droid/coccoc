@@ -215,7 +215,7 @@ function poolDialog(rows){
       ${input('sp'+i,r.spll,'SPLL 号','aria-label="SPLL 号"')}<div class="versionPicker" id="versions${i}" hidden></div></div>`).join('')}</div>
     <div class="between poolFoot"><span id="poolMsg" class="sub" role="status">多版本请先选一项，也可手动填价。</span>
     ${onlineView||examples?'':'<button class="link" id="savePrices">保存价格与编号</button>'}</div>
-    <div class="sub" id="poolReaderHelp" hidden>读取版本需要 BOOTH 读取脚本 v1.3.0 或更高版本。
+    <div class="sub" id="poolReaderHelp" hidden><button class="link" id="poolConnect">连接 BOOTH 服务 · 免油猴</button> 或
       <a class="linkout" href="./booth-reader.user.js" target="_blank" rel="noopener">安装或更新脚本 ↗</a> 后刷新手记。</div>
     <div class="two">${field('100 日元折合人民币（元）',input('rate',previous.rate,'填写实际汇率','inputmode="decimal"'))}
     ${field('均摊人数（含自己）',input('riders',previous.count||2,'','type="number" min="1" step="1"'))}</div>
@@ -247,7 +247,9 @@ function poolDialog(rows){
     versionPicker(items[i],id('versions'+i),id('jp'+i),update);
   }
   items.forEach((x,i)=>showOptions(i));
-  const ready=()=>installed()&&document.documentElement.dataset.boothVariants==='1';
+  const ready=()=>!!boothRelay||(installed()&&document.documentElement.dataset.boothVariants==='1');
+  id('poolConnect').onclick=()=>openReaderSettings(boothRelay,controller.signal);
+  document.addEventListener('interlude:booth-change',()=>{help.hidden=ready()||!items.some(x=>x.booth)},{signal:controller.signal});
   const help=id('poolReaderHelp');
   help.hidden=ready()||!items.some(x=>x.booth);
   id('markAll').onclick=()=>{checks.forEach(b=>b.checked=true);update()};
