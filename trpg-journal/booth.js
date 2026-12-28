@@ -17,7 +17,9 @@ function readProduct(item) {
       .trim();
   const parts = item.parts || [],
     all = tidy(
-      [item.summary, ...parts.map((p) => [p.label, p.body].join('\n'))].filter(Boolean).join('\n\n'),
+      [item.summary, ...parts.map((p) => [p.label, p.body].join('\n'))]
+        .filter(Boolean)
+        .join('\n\n'),
     );
   let info = all.normalize('NFKC'),
     title = tidy(item.title);
@@ -45,7 +47,9 @@ function readProduct(item) {
   }
   let story =
     parts.find((p) =>
-      /あらすじ|粗筋|導入文|イントロダクション|ストーリー|物語の始まり|故事简介|剧情简介|synopsis/i.test(p.label),
+      /あらすじ|粗筋|導入文|イントロダクション|ストーリー|物語の始まり|故事简介|剧情简介|synopsis/i.test(
+        p.label,
+      ),
     )?.body || '';
   if (!story)
     story =
@@ -77,6 +81,7 @@ function readProduct(item) {
   const loss = group(/(?:ロスト率|ロスト可能性)[】\]:\s]*([^\n]{1,45})/);
   return {
     id: item.id,
+    warning: typeof item.warning === 'string' ? item.warning : '',
     original: title,
     title: cleanTitle || title,
     creator: author,
@@ -109,10 +114,15 @@ function matchesRecord(no, skip) {
 function installed() {
   return document.documentElement.dataset.boothReader === '1';
 }
+function readerV2() {
+  return document.documentElement.dataset.boothReaderProtocol === '2';
+}
 const notRunning = '已安装脚本的话，请检查扩展权限后刷新手记。';
 function readerStatus() {
   return (
     '<div id="readerBar" class="sub" role="status"><span id="connection"></span>' +
+    '<a hidden id="readerUpdate" class="linkout" href="./booth-reader.user.js" target="_blank" rel="noopener">更新读取脚本 ↗</a>' +
+    '<span id="readerProgress" hidden></span>' +
     '<button type="button" class="link" id="checkReader">重新检测</button></div>' +
     '<details id="readerHelp"><summary>脚本设置与权限</summary><div class="sub">' +
     '请在打开手记的浏览器里确认「幕间手记 · BOOTH 读取」已启用。脚本只在手记页运行，商品页无需启用。<br>' +
@@ -123,10 +133,18 @@ function readerStatus() {
   );
 }
 function monitorReader(controller) {
-  const help = id('readerHelp'), status = id('connection'), check = id('checkReader');
+  const help = id('readerHelp'),
+    status = id('connection'),
+    check = id('checkReader');
   function update() {
     const ready = installed();
-    status.textContent = ready ? '读取脚本已连接' : '本页未检测到读取脚本';
+    const { boothReader, boothReaderVersion } = document.documentElement.dataset;
+    status.textContent = ready
+      ? '读取脚本已连接 · v' + (boothReaderVersion || '1.0.0')
+      : boothReader === 'no-api'
+        ? '脚本已运行，但没有联网权限'
+        : '本页未检测到读取脚本';
+    id('readerUpdate').hidden = !ready || readerV2();
     check.hidden = help.hidden = ready;
     if (ready) {
       help.open = false;
@@ -139,22 +157,38 @@ function monitorReader(controller) {
     if (!installed()) help.open = true;
   };
   const observer = new MutationObserver(update);
-  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-booth-reader'] });
+  observer.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: [
+      'data-booth-reader',
+      'data-booth-reader-protocol',
+      'data-booth-reader-version',
+    ],
+  });
   controller.signal.addEventListener('abort', () => observer.disconnect(), { once: true });
   update();
 }
 async function fetchReader(path, signal) {
   if (!installed()) throw Error(notRunning);
-  const key = crypto.randomUUID();
+  if (signal?.aborted) throw Error('已取消');
+  const key = crypto.randomUUID(),
+    modern = readerV2(),
+    progress = id('readerProgress');
   const data = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => finish(null, '读取超时。请检查油猴是否弹出联网授权，以及 BOOTH 商品页能否打开。'), 47000);
+    let timer;
+    function arm(ms, message) {
+      clearTimeout(timer);
+      timer = setTimeout(() => finish(null, message), ms);
+    }
     function abort() {
       finish(null, '已取消');
     }
     function finish(v, err) {
       clearTimeout(timer);
       window.removeEventListener('message', onmsg);
+      document.removeEventListener('interlude:response', onreply);
       signal?.removeEventListener('abort', abort);
+      if (progress) progress.hidden = true;
       if (err) reject(Error(err));
       else resolve(v);
     }
@@ -167,9 +201,37 @@ async function fetchReader(path, signal) {
       )
         finish(e.data.value, e.data.error);
     }
-    window.addEventListener('message', onmsg);
+    function onreply(e) {
+      if (e.target !== document || typeof e.detail !== 'string') return;
+      let reply;
+      try {
+        reply = JSON.parse(e.detail);
+      } catch {
+        return;
+      }
+      if (reply?.key !== key) return;
+      if (['商品资料', '商品正文', '封面'].includes(reply.stage)) {
+        if (progress) {
+          progress.textContent = '正在读取' + reply.stage + '…';
+          progress.hidden = false;
+        }
+        arm(23000, reply.stage + '未能及时返回，请检查油猴的联网权限。');
+        return;
+      }
+      finish(reply.value, reply.error);
+    }
     signal?.addEventListener('abort', abort, { once: true });
-    window.postMessage({ kind: 'interlude-request', path, key }, location.origin);
+    if (modern) {
+      document.addEventListener('interlude:response', onreply);
+      arm(2000, '读取脚本未回应。请保存当前内容后刷新手记，检查油猴是否重复启用了脚本。');
+      document.dispatchEvent(
+        new CustomEvent('interlude:request', { detail: JSON.stringify({ path, key }) }),
+      );
+    } else {
+      window.addEventListener('message', onmsg);
+      arm(30000, '旧版脚本未返回结果。请点击「更新读取脚本」，在油猴中确认更新后刷新手记。');
+      window.postMessage({ kind: 'interlude-request', path, key }, location.origin);
+    }
   });
   if (!path.includes('/image/')) return data;
   if (typeof data !== 'string' || !/^data:image\/(jpeg|png|gif|webp);base64,/.test(data))
@@ -245,7 +307,11 @@ function webpage(raw) {
     let k = url.split('/').pop();
     if (seen.has(k)) {
       let before = images.find((z) => z.thumb.endsWith(k));
-      if (before && attachments.has(url) && attachments.get(url).length > (before.data || '').length) {
+      if (
+        before &&
+        attachments.has(url) &&
+        attachments.get(url).length > (before.data || '').length
+      ) {
         before.thumb = url;
         before.data = attachments.get(url);
       }
@@ -265,8 +331,9 @@ function webpage(raw) {
   });
 }
 function fromContent(raw) {
-  if (raw.trim().startsWith('{')) return boothLocal(JSON.parse(raw));
-  return webpage(raw);
+  const product = raw.trim().startsWith('{') ? boothLocal(JSON.parse(raw)) : webpage(raw);
+  product.fromFile = true;
+  return product;
 }
 async function fetchItem(no, signal) {
   let item = await fetchReader('/item/' + no, signal);
@@ -382,7 +449,7 @@ function boothInput(x, paint) {
       id('f' + k).value = v[k] || '';
     hint.textContent =
       (dup ? '此编号已在手记中。' : '') +
-      '已填入商品资料。' +
+      (p.warning || '已填入商品资料。') +
       (p.creator ? '请核对作者。' : '未找到明确作者，只填了店铺名。');
     const sources = sourceField(p);
     area.innerHTML =
@@ -435,9 +502,9 @@ function boothInput(x, paint) {
         paint();
         buttons.forEach((b, j) => b.classList.toggle('selected', j === i));
         photo.textContent = '已选择第 ' + (i + 1) + ' 张，保存后封面留在本机。';
-      } catch {
+      } catch (e) {
         if (seq === current && area.isConnected)
-          photo.textContent = '未能下载这张封面。请换一张，或在下方手动上传。';
+          photo.textContent = (e.message || '封面读取失败。') + '可以换图或手动上传。';
       } finally {
         if (seq === current) {
           submit.disabled = false;
@@ -448,7 +515,7 @@ function boothInput(x, paint) {
     buttons.forEach(
       (b, i) =>
         (b.onclick = () => {
-          if (!installed() && !p.images[i].data) {
+          if ((!installed() || p.fromFile) && !p.images[i].data) {
             let u = p.images[i]?.thumb;
             if (/^https:\/\/booth\.pximg\.net\//.test(u))
               window.open(u.replace(/\/c\/[^/]+\//, '/'), '_blank', 'noopener,noreferrer');
@@ -457,7 +524,7 @@ function boothInput(x, paint) {
           pick(i);
         }),
     );
-    if (buttons.length && (installed() || p.images[0].data)) pick(0);
+    if (buttons.length && ((installed() && !p.fromFile) || p.images[0].data)) pick(0);
     else if (buttons.length) id('photoState').textContent = '点选商品图后可手动保存原图并上传。';
   }
   go.onclick = async () => {
@@ -477,6 +544,7 @@ function boothInput(x, paint) {
       if (area.isConnected && seq === current) {
         hint.textContent = e.message;
         if (!installed()) id('readerHelp').open = true;
+        else if (readerV2()) id('manual').open = true;
       }
     }
     if (!area.isConnected || seq !== current) return;
@@ -564,13 +632,13 @@ function batchDialog() {
       try {
         let p = await fetchItem(n, signal),
           x = draftOf(p, i),
-          warn = '';
+          warn = p.warning ? ' · 仅基本资料' : '';
         if (signal.aborted) return;
         if (withArt && p.images.length)
           try {
             x.image = await fetchArt(p, 0, signal);
           } catch {
-            warn = ' · 缺封面';
+            warn += ' · 缺封面';
           }
         row.innerHTML = check('pick' + i, esc(x.title) + ' · #' + n + warn, true);
         drafts.push([x, row.querySelector('input')]);
