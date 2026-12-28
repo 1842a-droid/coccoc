@@ -589,7 +589,7 @@ function edit(src,quick=false) {
         'autocomplete="off" aria-label="BOOTH 链接或编号"',
       ) +
       '<button type="button" id="getItem">获取</button></div><div class="sub" id="boothHint" role="status"></div><div id="fetchArea"></div>' +
-      translationField() +
+      translationField(quick?'导入时自动翻译简介（日 → 中）':'简介翻译（日 → 中）') +
       readerStatus() +
       '<details id="manual"><summary>从文件或文本导入</summary><div class="stack"><p class="sub">选择保存的商品网页，或在下方粘贴商品 JSON。<a id="rawLink" class="linkout" target="_blank" rel="noopener" hidden>打开商品 JSON ↗</a></p><input type="file" id="localFile" accept=".json,.html,.htm,.mhtml,.mht"><textarea id="rawText" rows="2" placeholder="粘贴完整商品 JSON 或 HTML"></textarea><button type="button" id="pasteData">从内容提取</button></div></details></div>' +
       '</details>'+
@@ -611,7 +611,7 @@ function edit(src,quick=false) {
       '<div class="chips suggest">'+tagSuggestions()+'</div>'+
       a('story', '模组概要', '粘贴 BOOTH 公开简介…') +
 
-      '<div class="sub" id="translatedNote"></div><button class="link" type="button" id="restoreStory" hidden>恢复日文原文</button>'+
+      '<div id="storyDock"></div>'+storyTools()+
       '<details><summary>商品信息 · 价格与 SPLL</summary><div class="stack">'+
       '<div class="two">'+f('price','日元价格','¥ 800')+f('spll','SPLL 编号','E……')+'</div>'+
       f('original', '商品原名') +
@@ -655,7 +655,7 @@ function edit(src,quick=false) {
     id('clearImg').hidden = !x.image;
     paintRating(x.rating);
   };
-  boothInput(x, repaint);
+  boothInput(x, repaint, quick);
 
   bindSuggestions(id('ftags'));
   const firstTarget=()=>$('#groupPick input:checked')?.value||'';
@@ -690,6 +690,7 @@ function edit(src,quick=false) {
       button = id('submit');
     if (!f) return;
     e.target.value = '';
+    button.dataset.uploading='1';
     button.disabled = true;
     try {
       x.image = await imageData(f);
@@ -697,7 +698,8 @@ function edit(src,quick=false) {
     } catch {
       toast('图片无法打开，请换用 PNG 或 JPG');
     } finally {
-      button.disabled = false;
+      button.dataset.uploading='0';
+      button.disabled = button.dataset.translating==='1'||!!id('getItem')?.disabled;
     }
   };
   $$('.rating button').forEach(
@@ -710,6 +712,7 @@ function edit(src,quick=false) {
   if (id('del')) id('del').onclick = () => deleteRecords([src]).catch(fail);
   id('entry').onsubmit = async (e) => {
     e.preventDefault();
+    if(id('submit').disabled||id('submit').dataset.translating==='1'||id('submit').dataset.uploading==='1')return;
     for (let k of rawFields) if (id('f' + k)) x[k] = id('f' + k).value.trim();
     if (!x.title) return toast('请填写模组名称');
 

@@ -251,7 +251,7 @@ function shopDialog(url = '', dest = 'want') {
     catalog = id('catalog'),
     destField = id('shopDest'),
     enrich = id('enrich');
-  bindTranslation(()=>{ if(id('translation').value)enrich.checked=true });
+  bindTranslation(signal,mode=>{ if(mode)enrich.checked=true });
   let items = [],
     seen,
     slug = '',
@@ -401,6 +401,9 @@ function shopDialog(url = '', dest = 'want') {
     const selection = items.filter((i) => i.box.checked);
     if (!selection.length || working) return;
     const mode=id('translation').value;
+    const issue=missingEngine(mode);
+    if(issue)return toast(issue);
+    if(mode==='local')prepareNative().catch(()=>{});
     const full = enrich.checked || !!mode;
     if (full && selection.length > 120) {
       toast('一次最多补全 120 个。可取消补全，一次加入全部。');
@@ -428,7 +431,9 @@ function shopDialog(url = '', dest = 'want') {
             incomplete++;
           }
         }
-        if (mode && !(await translateDraft(draft,mode,signal))) untranslated++;
+        if (mode && !(await translateDraft(draft,mode,signal,m=>{
+          if(!signal.aborted)msg.textContent=(drafts.length+1)+' / '+selection.length+' · '+m;
+        }))) untranslated++;
         drafts.push(normalize({ ...draft, groups: idsFor(target.value), shopId: slug }));
       }
       if (signal.aborted) return;

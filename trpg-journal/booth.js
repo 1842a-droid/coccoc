@@ -2,73 +2,6 @@
 function detectSPLL(raw) {
   return String(raw||'').normalize('NFKC').match(/SPLL(?:E(?=\s*[:#]))?\s*[:#-]?\s*([a-z]{0,3}\s*\d{3,12})/i)?.[1].replace(/\s+/g,'').toUpperCase()||'';
 }
-let localTranslator;
-function translationField(){
-  return field('导入时自动翻译简介（日 → 中）',`<select id="translation"><option value="">关闭 · 保留原文</option>
-      <option value="local" ${window.Translator?'':'disabled'}>浏览器本地翻译${window.Translator?'':'（当前不可用）'}</option>
-      <option value="web">MyMemory 在线翻译 · 将简介发送至第三方</option></select>`)+'<div class="sub" role="status" id="translationStatus"></div>';
-}
-function prepareTranslator(){
-  if(!localTranslator) localTranslator=window.Translator.create({sourceLanguage:'ja',targetLanguage:'zh'}).catch(err=>{
-    localTranslator=null;
-    throw err;
-  });
-  return localTranslator;
-}
-function bindTranslation(onchange){
-  const mode=id('translation'),status=id('translationStatus');
-  mode.onchange=async()=>{
-    if(mode.value==='local'){
-      status.textContent='正在准备本地语言包，首次使用可能需要下载…';
-      try{await prepareTranslator();if(mode.value!=='local')return;status.textContent='本地翻译已就绪'}
-      catch{if(mode.value!=='local')return;mode.value='';status.textContent='本地语言包不可用，已保留原文。';return}
-    }else status.textContent=mode.value?'仅发送这次导入的简介给 MyMemory，有用量限制。':'';
-    onchange?.();
-  };
-}
-function storyChunks(text,max){
-  const encoder=new TextEncoder(),chunks=[];
-  let chunk='',bytes=0;
-  for(const c of text){
-    const size=encoder.encode(c).length;
-    if(bytes+size>max||(bytes>max*.6&&/[。！？\n]$/.test(chunk))){
-      chunks.push(chunk);chunk='';bytes=0;
-    }
-    chunk+=c;bytes+=size;
-  }
-  if(chunk)chunks.push(chunk);
-  return chunks;
-}
-async function translateDraft(x,mode,signal) {
-  if(!mode)return true;
-  if(!x.story)return false;
-  try{
-    const parts=[];
-    for(const part of storyChunks(x.story,mode==='web'?480:2600)){
-      if(signal.aborted)return false;
-      if(!part.trim()){parts.push(part);continue}
-      let result;
-      if(mode==='local'){
-        result=await (await prepareTranslator()).translate(part,{signal});
-      }else{
-        const url=new URL('https://api.mymemory.translated.net/get');
-        url.search=new URLSearchParams({q:part,langpair:'ja|zh-CN'});
-        const res=await fetch(url,{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.any([signal,AbortSignal.timeout(14000)])});
-        if(!res.ok)return false;
-        const data=await res.json();
-        if(+data.responseStatus!==200||data.quotaFinished)return false;
-        result=data.responseData?.translatedText;
-      }
-      if(!result?.trim())return false;
-      parts.push(result+(/\n$/.test(part)&&!/\n$/.test(result)?'\n':''));
-    }
-    if(signal.aborted)return false;
-    x.sourceStory=x.story;
-    x.story=parts.join('');
-    return true;
-  }catch{return false}
-}
-
 function parseNo(text) {
   let s = text.trim().normalize('NFKC');
   if (/^#?[1-9]\d{0,9}$/.test(s)) return s.replace('#', '');
@@ -163,22 +96,9 @@ function readProduct(item) {
     spll:detectSPLL(title+'\n'+all),
     loss,
     story: tidy(story),
-    clean,
-    all,
-    parts,
     images: item.images || [],
   };
 }
-function sourceField(p) {
-  let sources = [
-    ['剧情简介', p.story],
-    ['精简介绍', p.clean],
-    ['商品页全文', p.all],
-    ...p.parts.map((x) => [x.label || '其他段落', x.body]),
-  ].filter((a, i, arr) => a[1] && arr.findIndex((y) => y[1] === a[1]) === i);
-  return sources;
-}
-
 function matchesRecord(no, skip) {
   return libraryRows().find((x) => x.booth === no && x.id !== skip);
 }
@@ -470,7 +390,7 @@ function boothLocal(d) {
     images: (d.images || []).map((a) => ({ thumb: a.resized || a.original })),
   });
 }
-function boothInput(x, paint) {
+function boothInput(x, paint, quick) {
   const input = id('fbooth'),
     area = id('fetchArea'),
     go = id('getItem'),
@@ -488,6 +408,7 @@ function boothInput(x, paint) {
   }
   input.oninput = () => {
     current++;
+    editor.halt();
     offline();
     area.replaceChildren();
     go.disabled = false;
@@ -495,27 +416,7 @@ function boothInput(x, paint) {
   };
   offline();
   monitorReader(cancel);
-  const story=id('fstory'),restore=id('restoreStory'),note=id('translatedNote');
-  let version=0, importedText='';
-  restore.hidden=!x.sourceStory;
-  restore.onclick=()=>{version++;story.value=x.sourceStory;restore.hidden=true;note.textContent='已恢复原文';submit.disabled=go.disabled};
-  story.oninput=()=>{version++;importedText='';submit.disabled=go.disabled};
-  async function applyStory(raw){
-    importedText=raw;
-    const seq=++version, mode=id('translation').value;
-    story.value=raw;x.sourceStory='';restore.hidden=true;note.textContent='';
-    if(!mode||!raw)return;
-    const status=id('translationStatus');
-    status.textContent='正在翻译简介…';
-    submit.disabled=true;
-    const draft={story:raw};
-    const ok=await translateDraft(draft,mode,cancel.signal);
-    if(seq!==version||!story.isConnected||raw!==story.value)return;
-    if(ok){x.sourceStory=raw;story.value=draft.story;restore.hidden=false}
-    note.textContent=status.textContent=ok?'已自动翻译，原文同时保留。':'未能翻译，已保留原文。';
-    submit.disabled=go.disabled;
-  }
-  bindTranslation(()=>{ if(importedText)applyStory(importedText) });
+  const editor=storyEditor(x,cancel.signal,quick);
   function fill(p) {
     const v = draftOf(p),
       old = parseNo(input.value),
@@ -549,8 +450,7 @@ function boothInput(x, paint) {
       (dup ? '此编号已在手记中。' : '') +
       (p.warning || '已填入商品资料。') +
       (p.shop ? '已将店铺名填为作者。' : '');
-    const sources = sourceField(p);
-    applyStory(v.story);
+    editor.import(v.story);
     area.innerHTML =
       (p.images.length
         ? '<div class="thumbs">' +
@@ -568,22 +468,7 @@ function boothInput(x, paint) {
             .join('') +
           '</div><p class="sub" id="photoState"></p>'
         : '') +
-      (sources.length
-        ? field(
-            '选用简介段落',
-            '<select id="chooseStory">' +
-              opts(
-                sources.map(([label], i) => [i, label.slice(0, 40)]),
-                0,
-              ) +
-              '</select>',
-          )
-        : '') +
       '<button type="button" class="link" id="useOriginal">使用商品原名</button>';
-    if (id('chooseStory'))
-      id('chooseStory').onchange = (e) => {
-        applyStory(sources[e.target.value][1]);
-      };
     id('useOriginal').onclick = () => {
       id('ftitle').value = p.original;
     };
@@ -606,7 +491,7 @@ function boothInput(x, paint) {
           photo.textContent = (e.message || '封面读取失败。') + '可以换图或手动上传。';
       } finally {
         if (seq === current) {
-          submit.disabled = id('translationStatus').textContent==='正在翻译简介…';
+          submit.disabled = submit.dataset.translating==='1'||submit.dataset.uploading==='1';
           go.disabled = false;
         }
       }
@@ -636,6 +521,7 @@ function boothInput(x, paint) {
       hint.textContent = '请输入商品编号或完整的 BOOTH 商品链接。';
       return;
     }
+    editor.halt();
     let seq = ++current;
     go.disabled = true;
     submit.disabled = true;
@@ -700,7 +586,7 @@ function batchDialog(dest = 'played') {
   let controller = new AbortController();
   popupCleanup = () => controller.abort();
   monitorReader(controller);
-  bindTranslation();
+  bindTranslation(controller.signal);
   let signal = controller.signal,
     saveBtn = id('applyBatch'),
     run = id('runBatch'),
@@ -717,6 +603,11 @@ function batchDialog(dest = 'played') {
       return toast(notRunning);
     }
     const withArt = id('batchPics').checked, mode=id('translation').value;
+    const issue=missingEngine(mode);
+    if(issue)return toast(issue);
+    if(mode==='local')prepareNative().catch(()=>{});
+    const select=id('translation'),model=id('ollamaModel'),load=id('listModels');
+    select.disabled=model.disabled=load.disabled=true;
     run.disabled = saveBtn.disabled = true;
     boxlist.replaceChildren();
     drafts = [];
@@ -745,13 +636,23 @@ function batchDialog(dest = 'played') {
           } catch {
             warn += ' · 缺封面';
           }
-        if(mode && !(await translateDraft(x,mode,signal)))warn+=' · 未翻译';
+        if(mode){
+          let reason='';
+          const ok=await translateDraft(x,mode,signal,m=>{
+            if(signal.aborted)return;
+            reason=m;row.textContent='#'+n+' · '+m;
+          });
+          if(signal.aborted)return;
+          if(!ok)warn+=' · '+esc(reason||'未翻译');
+        }
         row.innerHTML = check('pick' + i, esc(x.title) + ' · #' + n + ' · '+esc(x.price)+warn, true);
         drafts.push([x, row.querySelector('input')]);
       } catch (e) {
         row.textContent = '#' + n + ' · ' + e.message;
       }
     }
+    if(signal.aborted)return;
+    select.disabled=model.disabled=load.disabled=false;
     run.disabled = false;
     saveBtn.disabled = !drafts.length;
     status.textContent = '可导入 ' + drafts.length + ' 篇';

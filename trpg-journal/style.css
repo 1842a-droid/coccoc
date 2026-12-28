@@ -1169,3 +1169,16 @@ summary{color:var(--soft);font-weight:600}
   .reader .row{gap:3px}
   .list .byline small{display:none}
 }
+
+.translationBox {display:grid;min-width:0;gap:6px}
+.translationBox .sub,.storyExternal small,#translatedNote {font-size:12px;line-height:1.6;color:var(--muted)}
+.translationBox .link {justify-self:start}
+.modelPicker,.storyTools {display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+.modelPicker select {background:var(--panel);border:1px solid var(--line);border-radius:8px;min-width:90px;flex:1;height:38px;max-width:100%}
+.storyExternal {padding:12px;border-radius:10px;background:var(--control)}
+.storyExternal button {font-size:13px;padding-inline:10px;min-height:32px;background:var(--panel)}
+.storyExternal small {display:block;margin-top:8px}
+.storyTools .link {padding:0 2px}
+.storyTools #otherStory {margin-left:auto}
+#entry #storyDock:empty {display:none}
+#entry #storyDock:empty+.storyTools,#entry #translatedNote:not(:empty) {margin-top:-9px}
