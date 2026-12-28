@@ -1196,3 +1196,32 @@ summary{color:var(--soft);font-weight:600}
 .poolFoot #savePrices{margin-left:auto}
 .poolList{max-height:34dvh}
 @media(max-width:380px){#poolCount+.row{gap:4px}#poolCount+.row button{padding:0 1px;font-size:12px}}
+
+/* Translation preferences open above the current edit or import dialog. */
+#translatorPrefs{width:min(530px,94%);max-height:min(88dvh,810px)}
+#translatorPrefs .modalHead,#translatorPrefs .translatorFoot{flex:none}
+.translatorBody{padding:20px 22px;overflow:auto;overscroll-behavior:contain;gap:14px}
+.translatorFoot{padding:12px 22px max(12px,env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+#translatorFields{gap:12px;border-top:1px solid var(--line);padding-top:14px}
+#translatorFields .sub{margin:0;line-height:1.6}
+#translatorFields>.link,.promptSettings .link{align-self:flex-start;padding:0;min-height:28px}
+#translatorFields .tokenOptions{flex-wrap:wrap;gap:6px;margin-top:-6px}
+.tokenOptions .link{padding:0;min-height:26px}
+.apiPresets{display:flex;flex-wrap:wrap;gap:6px;margin-top:-6px}
+.apiPresets button{min-height:27px;padding:4px 9px;font-size:12px;border-radius:7px}
+.promptSettings summary{cursor:pointer;font-size:13px;font-weight:600}
+.promptSettings textarea{margin:10px 0 3px;line-height:1.65;font-weight:400}
+#trialResult:not(:empty){padding:11px 14px;background:var(--light);border-radius:11px;color:var(--ink);white-space:pre-line;overflow-wrap:anywhere}
+#translatorPrefs #pickOllama{color:var(--ink)}
+.translationBox .between{flex-wrap:wrap;gap:4px 12px}
+.translationBox .check{flex:none}
+#translationSetup,#configTranslation .sub{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:100%}
+#translationSetup{display:block;padding:2px 0;min-height:28px}
+#configTranslation{gap:16px;justify-content:space-between}
+#configTranslation .sub{max-width:65%}
+@media(max-width:540px){
+  .translatorBody{padding:16px}
+  .translatorFoot{padding-inline:16px}
+  .storyTools{gap:6px 12px}
+  .storyTools .link{font-size:13px}
+}

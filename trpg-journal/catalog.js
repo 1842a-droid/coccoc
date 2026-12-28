@@ -252,6 +252,7 @@ function shopDialog(url = '', dest = 'want') {
     destField = id('shopDest'),
     enrich = id('enrich');
   bindTranslation(signal,mode=>{ if(mode)enrich.checked=true });
+  enrich.onchange=()=>{ if(!enrich.checked)id('autoStory').checked=false };
   let items = [],
     seen,
     slug = '',
@@ -400,7 +401,7 @@ function shopDialog(url = '', dest = 'want') {
   bring.onclick = async () => {
     const selection = items.filter((i) => i.box.checked);
     if (!selection.length || working) return;
-    const mode=id('translation').value;
+    const mode=importEngine();
     const issue=missingEngine(mode);
     if(issue)return toast(issue);
     if(mode==='local')prepareNative().catch(()=>{});

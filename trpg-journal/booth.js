@@ -626,12 +626,12 @@ function batchDialog(dest = 'played') {
       id('readerHelp').open = true;
       return toast(notRunning);
     }
-    const withArt = id('batchPics').checked, mode=id('translation').value;
+    const withArt = id('batchPics').checked, mode=importEngine();
     const issue=missingEngine(mode);
     if(issue)return toast(issue);
     if(mode==='local')prepareNative().catch(()=>{});
-    const select=id('translation'),model=id('ollamaModel'),load=id('listModels');
-    select.disabled=model.disabled=load.disabled=true;
+    const select=id('autoStory'),load=id('translationSetup');
+    select.disabled=load.disabled=true;
     run.disabled = saveBtn.disabled = true;
     boxlist.replaceChildren();
     drafts = [];
@@ -677,7 +677,7 @@ function batchDialog(dest = 'played') {
       }
     }
     if(signal.aborted)return;
-    select.disabled=model.disabled=load.disabled=false;
+    select.disabled=load.disabled=false;
     run.disabled = false;
     saveBtn.disabled = !drafts.length;
     status.textContent = '可导入 ' + drafts.length + ' 篇';
