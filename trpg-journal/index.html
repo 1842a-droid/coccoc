@@ -1,68 +1,35 @@
 <!doctype html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#fafafa">
-<title>幕间手记 · TRPG LOG</title>
-<link rel="stylesheet" href="style.css">
-<link rel="icon" href="mark.svg">
-<script src="poster.js" defer></script>
-<script src="app.js" defer></script>
-</head>
-<body>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#faf9f6"><meta name="referrer" content="no-referrer">
+<title>幕间 · 跑团手记</title><link rel="icon" href="mark.svg"><link rel="stylesheet" href="style.css?v=32">
+<script src="poster.js?v=32" defer></script><script src="booth.js?v=32" defer></script><script src="app.js?v=32" defer></script>
+</head><body>
 <header><div class="wrap top">
-<a class="brand" href="./"><img src="mark.svg" width="36" height="36" alt="">幕间手记</a>
-<nav><button class="here" id="home">跑团记录</button><button id="publish">公开管理</button><button id="data">数据备份</button></nav>
-<div class="row controls">
-<button class="icon" id="settings" title="网站设置" aria-label="网站设置" data-icon="settings"></button>
-<button id="poster" data-icon="export">导出长图</button><button class="primary" id="new" data-icon="plus">写记录</button>
-</div>
-</div></header>
+<button id="home" class="brand"><img src="mark.svg" width="31" height="34" alt="">幕间<span>Interlude</span></button>
+<div class="controls row">
+<button id="quick" data-icon="import">BOOTH 导入</button>
+<button class="primary" id="new" data-icon="plus">写记录</button>
+<button id="more" class="icon" aria-label="更多" title="更多" aria-expanded="false" data-icon="more"></button>
+<nav hidden id="menu"><button id="settings" data-icon="settings">网站设置</button><button id="publish" data-icon="book">公开管理</button><button id="data" data-icon="export">数据备份</button></nav>
+</div></div></header>
 <main class="wrap">
 <div id="notice" hidden></div>
-<section class="hero">
-<div class="hero-text">
-<div class="eyebrow">TRPG &nbsp; SESSION &nbsp; LOG</div>
-<h1 id="journalName">我的跑团手记</h1>
+<section class="mast">
+<div><div class="eyebrow">TRPG JOURNAL</div><h1 id="journalName">我的跑团手记</h1></div>
 <div class="counts" id="counts"></div>
-</div>
-<svg class="dice" viewBox="0 0 460 204" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-<defs>
- <pattern id="dots" width="11" height="11" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.05" fill="#9c91dd" opacity=".48"/></pattern>
- <path id="spark" d="M0-15Q1-2 12 0Q1 2 0 15Q-1 2-12 0Q-1-2 0-15Z"/>
-</defs>
-<path d="M128 0H460V204H66Z" fill="url(#dots)" opacity=".65"/>
-<ellipse cx="249" cy="106" rx="201" ry="46" transform="rotate(-15 249 106)" stroke="#8c80d1" stroke-width="1.4" stroke-dasharray="5 6"/>
-<g stroke="#383360" stroke-linejoin="round" stroke-width="2.8" transform="rotate(13 273 100)">
-<path fill="#b5afff" d="M271 30 340 66 337 140 271 176 206 139 205 66Z" transform="translate(5,5)"/>
-<path fill="#fafaff" d="M271 28 340 65 337 138 271 174 206 137 205 65Z"/>
-<path fill="#d6d2ff" d="M271 28 309 83 340 65ZM205 65 233 83 206 137ZM337 138 271 174 271 147Z"/>
-<path fill="#a59bf3" d="M233 83 309 83 271 147Z"/>
-<path d="M233 83 271 28M233 83 205 65M206 137 271 147 337 138 309 83" />
-<text x="271" y="114" stroke="none" font-family="Georgia,serif" font-size="28" font-weight="bold" fill="#2f2b58" text-anchor="middle">20</text>
-</g>
-<g transform="translate(128 81) rotate(-17 43 43)" stroke="#383360" stroke-linejoin="round" stroke-width="2.6">
-<path fill="#9f95ee" d="M0 24 41 1 84 22V70L42 94 0 70Z"/>
-<path fill="#fdfcff" d="M0 24 41 1 84 22 42 46Z"/><path fill="#d6d1ff" d="M0 24 42 46V94L0 70Z"/>
-<g fill="#383360" stroke="none"><ellipse cx="42" cy="23" rx="6" ry="4"/><g transform="matrix(1 .53 0 1 0 24)"><circle cx="11" cy="12" r="4"/><circle cx="30" cy="33" r="4"/><circle cx="11" cy="33" r="4"/><circle cx="30" cy="12" r="4"/></g>
-<g transform="matrix(1 -.53 0 1 42 46)"><circle cx="11" cy="12" r="4"/><circle cx="21" cy="23" r="4"/><circle cx="31" cy="34" r="4"/></g></g></g>
-<g fill="#39335e"><use href="#spark" x="133" y="49"/><use href="#spark" x="380" y="142"/><circle cx="101" cy="110" r="4"/><circle cx="370" cy="51" r="3.4"/></g>
-<g fill="#8979e6"><use href="#spark" transform="translate(81 84) scale(.65)"/><use href="#spark" x="388" y="98"/><use href="#spark" transform="translate(227 168) scale(.6)"/></g>
-<path d="M160 63l-7-12m18 10 1-15m-26 27-12-4" stroke="#7568cb" stroke-width="2.5" stroke-linecap="round"/>
-</svg>
 </section>
 <div class="tools">
-<div class="filter" id="filters"><button data-filter="all">全部<span id="num"></span></button><button data-filter="PL">玩家 PL</button><button data-filter="KP">守秘人 KP</button><button data-filter="fav" data-icon="heart">收藏</button></div>
+<div class="filter" id="filters"><button data-filter="all">全部<span id="num"></span></button><button data-filter="PL">玩家 PL</button><button data-filter="KP">守秘人 KP</button><button data-filter="fav">收藏</button></div>
 <div class="row query">
-<label class="search" data-icon="search"><input id="search" type="search" placeholder="搜索模组、HO、编号…" aria-label="搜索模组"></label>
+<label class="search" data-icon="search"><input id="search" type="search" placeholder="搜索模组或编号" aria-label="搜索模组"></label>
 <label class="sort" data-icon="sort"><select id="sort" aria-label="排序"><option value="desc">日期倒序</option><option value="asc">日期正序</option><option value="rating">评分最高</option><option value="title">模组名称</option></select></label>
 <div class="row switch"><button data-icon="grid" title="卡片视图" aria-label="卡片视图" id="grid"></button><button data-icon="list" title="列表视图" aria-label="列表视图" id="list"></button></div>
+<button id="poster" data-icon="export">导出长图</button>
 </div></div>
-<div id="demoBar" hidden><span>以下为虚构示例，写下第一篇后自动隐藏</span><button class="link" id="hideDemo">隐藏示例</button></div>
 <div id="cards"></div>
-<footer>幕间手记 &nbsp; ✦ &nbsp; TRPG LOG <span>字体来自 <a href="https://fonts.zeoseven.com/" target="_blank" rel="noopener">ZeoSeven Fonts</a></span></footer>
+<div id="demoBar" hidden><span></span><button class="link" id="hideDemo">隐藏示例</button></div>
+<footer><span>幕间 &nbsp; / &nbsp; TRPG Journal</span><a href="https://fonts.zeoseven.com/" target="_blank" rel="noopener">ZeoSeven Fonts ↗</a></footer>
 </main>
 <dialog id="box"><div class="modalHead"><h2></h2><button data-icon="x" id="close" class="icon" aria-label="关闭"></button></div><div id="body"></div></dialog>
-<div id="toast" role="status"></div>
-</body></html>
+<div id="toast" role="status"></div></body></html>
