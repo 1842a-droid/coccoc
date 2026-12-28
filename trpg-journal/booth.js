@@ -45,7 +45,7 @@ function readProduct(item) {
   }
   let story =
     parts.find((p) =>
-      /あらすじ|粗筋|導入文|ストーリー|物語の始まり|故事简介|剧情简介|synopsis/i.test(p.label),
+      /あらすじ|粗筋|導入文|イントロダクション|ストーリー|物語の始まり|故事简介|剧情简介|synopsis/i.test(p.label),
     )?.body || '';
   if (!story)
     story =
@@ -109,11 +109,45 @@ function matchesRecord(no, skip) {
 function installed() {
   return document.documentElement.dataset.boothReader === '1';
 }
+const notRunning = '已安装脚本的话，请检查扩展权限后刷新手记。';
+function readerStatus() {
+  return (
+    '<div id="readerBar" class="sub" role="status"><span id="connection"></span>' +
+    '<button type="button" class="link" id="checkReader">重新检测</button></div>' +
+    '<details id="readerHelp"><summary>脚本设置与权限</summary><div class="sub">' +
+    '请在打开手记的浏览器里确认「幕间手记 · BOOTH 读取」已启用。脚本只在手记页运行，商品页无需启用。<br>' +
+    '电脑 Chrome 或 Edge 请打开扩展管理 → Tampermonkey → 详情，开启「允许用户脚本」，并允许扩展访问 1842a-droid.github.io。' +
+    '找不到开关可查看<a target="_blank" rel="noopener" href="https://www.tampermonkey.net/faq.php?locale=zh_CN&amp;q=Q209">油猴权限说明 ↗</a>。保存正在编辑的内容后刷新手记。<br>' +
+    '首次使用可先装脚本管理器（如 <a target="_blank" rel="noopener" href="https://addons.mozilla.org/zh-CN/firefox/addon/tampermonkey/">Firefox 版 Tampermonkey</a>），再<a class="linkout" href="./booth-reader.user.js" target="_blank" rel="noopener">安装读取脚本 ↗</a>。' +
+    '</div></details>'
+  );
+}
+function monitorReader(controller) {
+  const help = id('readerHelp'), status = id('connection'), check = id('checkReader');
+  function update() {
+    const ready = installed();
+    status.textContent = ready ? '读取脚本已连接' : '本页未检测到读取脚本';
+    check.hidden = help.hidden = ready;
+    if (ready) {
+      help.open = false;
+      const hint = id('boothHint');
+      if (hint?.textContent === notRunning) hint.textContent = '';
+    }
+  }
+  check.onclick = () => {
+    update();
+    if (!installed()) help.open = true;
+  };
+  const observer = new MutationObserver(update);
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-booth-reader'] });
+  controller.signal.addEventListener('abort', () => observer.disconnect(), { once: true });
+  update();
+}
 async function fetchReader(path, signal) {
-  if (!installed()) throw Error('一键读取需要先安装 BOOTH 读取脚本。也可以导入保存的商品页。');
+  if (!installed()) throw Error(notRunning);
   const key = crypto.randomUUID();
   const data = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => finish(null, '读取超时，请重试。'), 47000);
+    const timer = setTimeout(() => finish(null, '读取超时。请检查油猴是否弹出联网授权，以及 BOOTH 商品页能否打开。'), 47000);
     function abort() {
       finish(null, '已取消');
     }
@@ -318,11 +352,7 @@ function boothInput(x, paint) {
     submit.disabled = false;
   };
   offline();
-  if (installed()) $('#manual summary').textContent = '读取脚本已连接 · 其他导入方式';
-  else if (!x.booth) {
-    hint.innerHTML =
-      '<div id="readerBar"><span>链接导入需使用</span><a href="./booth-reader.user.js" target="_blank" rel="noopener">BOOTH 读取脚本 ↗</a></div>';
-  }
+  monitorReader(cancel);
   function fill(p) {
     const v = draftOf(p),
       old = parseNo(input.value),
@@ -444,13 +474,15 @@ function boothInput(x, paint) {
     try {
       p = await fetchItem(no, cancel.signal);
     } catch (e) {
-      hint.textContent = e.message;
+      if (area.isConnected && seq === current) {
+        hint.textContent = e.message;
+        if (!installed()) id('readerHelp').open = true;
+      }
     }
     if (!area.isConnected || seq !== current) return;
     go.disabled = false;
     submit.disabled = false;
     if (p) fill(p);
-    else id('manual').open = true;
   };
   input.onpaste = () => {
     if (installed())
@@ -488,15 +520,14 @@ function batchDialog() {
   modal(
     '批量导入 BOOTH',
     '<div class="stack">' +
-      (installed()
-        ? ''
-        : '<p class="sub">批量导入需要先<a class="linkout" href="./booth-reader.user.js" target="_blank" rel="noopener">安装读取脚本</a>并刷新网页。</p>') +
+      readerStatus() +
       '<p class="sub">每行一条链接或编号，最多 20 条。自动跳过重复编号，默认取第一张图。导入后均为仅本机记录，实际跑团日期与用时留空。</p><textarea rows="5" id="batchText" placeholder="https://booth.pm/ja/items/…"></textarea><div class="between">' +
       check('batchPics', '一并保存封面', true) +
       '<button id="runBatch">获取资料</button></div><div id="results" class="stack"></div><div class="between"><span class="sub" id="bState"></span><button class="primary" id="applyBatch" disabled>导入所选</button></div></div>',
   );
   let controller = new AbortController();
   popupCleanup = () => controller.abort();
+  monitorReader(controller);
   let signal = controller.signal,
     saveBtn = id('applyBatch'),
     run = id('runBatch'),
@@ -508,7 +539,10 @@ function batchDialog() {
       .value.split(/[，,\s]+/)
       .filter(Boolean);
     if (!lines.length || lines.length > 20) return toast('请填写 1 到 20 条链接或编号。');
-    if (!installed()) return toast('批量获取需要先安装 BOOTH 读取脚本。');
+    if (!installed()) {
+      id('readerHelp').open = true;
+      return toast(notRunning);
+    }
     const withArt = id('batchPics').checked;
     run.disabled = saveBtn.disabled = true;
     boxlist.replaceChildren();

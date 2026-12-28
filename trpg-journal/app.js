@@ -584,7 +584,8 @@ function edit(src, quick = false) {
         'autocomplete="off" aria-label="BOOTH 链接或编号"',
       ) +
       '<button type="button" id="getItem">获取</button></div><div class="sub" id="boothHint" role="status"></div><div id="fetchArea"></div>' +
-      '<details id="manual"><summary>安装脚本 / 导入本机文件</summary><div class="stack"><p class="sub">一键获取需安装用户脚本。安卓可用 Firefox 的 <a target="_blank" rel="noopener" href="https://addons.mozilla.org/zh-CN/firefox/addon/tampermonkey/">Tampermonkey</a>，再<a class="linkout" href="./booth-reader.user.js" target="_blank" rel="noopener">安装读取脚本</a>，然后刷新手记。无需登录 BOOTH。也可以选取保存的商品网页，或输入编号后<a id="rawLink" class="linkout" target="_blank" rel="noopener" hidden>打开商品 JSON ↗</a>，复制全部内容粘贴到下方。</p><input type="file" id="localFile" accept=".json,.html,.htm,.mhtml,.mht"><textarea id="rawText" rows="2" placeholder="粘贴完整商品 JSON 或 HTML"></textarea><button type="button" id="pasteData">从内容提取</button></div></details></div>' +
+      readerStatus() +
+      '<details id="manual"><summary>从文件或文本导入</summary><div class="stack"><p class="sub">选择保存的商品网页，或在下方粘贴商品 JSON。<a id="rawLink" class="linkout" target="_blank" rel="noopener" hidden>打开商品 JSON ↗</a></p><input type="file" id="localFile" accept=".json,.html,.htm,.mhtml,.mht"><textarea id="rawText" rows="2" placeholder="粘贴完整商品 JSON 或 HTML"></textarea><button type="button" id="pasteData">从内容提取</button></div></details></div>' +
       f('title', '模组名称 *', '可填写中文译名', 'required') +
       '<div class="two">' +
       f('creator', '模组作者', '未署名可留空') +
