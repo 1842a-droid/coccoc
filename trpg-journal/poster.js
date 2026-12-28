@@ -61,7 +61,10 @@ async function loadFace(i, text = '幕间手记') {
     faceLoads.set(i, task);
   }
   await faceLoads.get(i);
-  let result = await deadline(document.fonts.load('400 32px "' + f + '"', text + '幕间手记'), 18000);
+  let result = await deadline(
+    document.fonts.load('400 32px "' + f + '"', text + '幕间手记'),
+    18000,
+  );
   if (!result.length) throw Error('未找到该字体');
 }
 const coverNames = ['月海', '花信', '山岚', '落日', '藤色', '墨夜'];
@@ -220,7 +223,8 @@ function cleanPoster(value) {
     v = value || {};
   for (let k of ['meta', 'story', 'review', 'rating', 'tags', 'head'])
     if (typeof v[k] === 'boolean') p[k] = v[k];
-  for (let k of ['titleFont', 'bodyFont']) if (Number.isInteger(v[k]) && fontList[v[k]]) p[k] = v[k];
+  for (let k of ['titleFont', 'bodyFont'])
+    if (Number.isInteger(v[k]) && fontList[v[k]]) p[k] = v[k];
   if (Number.isInteger(v.template) && templates[v.template]) p.template = v.template;
   if (/^#[a-f0-9]{6}$/i.test(v.color)) p.color = v.color;
   if (['full', 'crop', 'none'].includes(v.cover)) p.cover = v.cover;
@@ -367,7 +371,14 @@ async function planPoster(rows, p, name, alive) {
           accent,
         );
       if (p.meta)
-        text(r.date?.replaceAll('-', ' . ') || '', right, y + 59, '26px Georgia,serif', muted, 'right');
+        text(
+          r.date?.replaceAll('-', ' . ') || '',
+          right,
+          y + 59,
+          '26px Georgia,serif',
+          muted,
+          'right',
+        );
       y += 110;
     } else y += 65;
     const hasImg = r.image && p.cover !== 'none';
@@ -445,7 +456,7 @@ async function planPoster(rows, p, name, alive) {
     ].filter(Boolean);
     if (p.meta && (r.creator || r.shop))
       flow(
-        r.creator ? '作  /  ' + r.creator : '店铺  /  ' + r.shop,
+        '作  /  ' + (r.creator || r.shop),
         titleLeft,
         titleWidth,
         Math.round(p.size * 0.87),
@@ -478,8 +489,20 @@ async function planPoster(rows, p, name, alive) {
         X = titleLeft + 13;
       op(Y - 20, 40, (c) => {
         for (let j = 0; j < 5; j++) {
-          c.fillStyle = j < r.rating ? (dark ? '#ffcb77' : accent) : dark ? '#555671' : '#e0dfe7';
-          starPath(c, X + j * 35, Y, 14);
+          const cx = X + j * 35;
+          c.fillStyle = dark ? '#555671' : '#e0dfe7';
+          starPath(c, cx, Y, 14);
+          if (j < r.rating) {
+            c.save();
+            if (j + 1 > r.rating) {
+              c.beginPath();
+              c.rect(cx - 15, Y - 16, 15, 32);
+              c.clip();
+            }
+            c.fillStyle = dark ? '#ffcb77' : accent;
+            starPath(c, cx, Y, 14);
+            c.restore();
+          }
         }
       });
       y += 52;
@@ -546,7 +569,8 @@ const crcTable = Array.from({ length: 256 }, (_, v) => {
 function pngChunk(type, data) {
   let k = new TextEncoder().encode(type),
     v = 0xffffffff;
-  for (let a of [k, data]) for (let j = 0; j < a.length; j++) v = crcTable[(v ^ a[j]) & 255] ^ (v >>> 8);
+  for (let a of [k, data])
+    for (let j = 0; j < a.length; j++) v = crcTable[(v ^ a[j]) & 255] ^ (v >>> 8);
   return [u32(data.length), k, data, u32(~v)];
 }
 async function exportPNG(plan, progress) {
@@ -643,7 +667,13 @@ function studio(one) {
       colors
         .map(
           (c) =>
-            '<button style="--c:' + c + '" data-c="' + c + '" aria-label="配色 ' + c + '"></button>',
+            '<button style="--c:' +
+            c +
+            '" data-c="' +
+            c +
+            '" aria-label="配色 ' +
+            c +
+            '"></button>',
         )
         .join('') +
       '<input aria-label="自选颜色" type="color" id="pc" value="' +
@@ -764,7 +794,8 @@ function studio(one) {
         let style = { ...p },
           set = rows;
         let failed = '';
-        state.textContent = style.titleFont > 1 || style.bodyFont > 1 ? '正在加载字体…' : '正在排版…';
+        state.textContent =
+          style.titleFont > 1 || style.bodyFont > 1 ? '正在加载字体…' : '正在排版…';
         await Promise.all([
           loadFace(
             style.titleFont,
@@ -824,7 +855,9 @@ function studio(one) {
           preview.append(canvas);
         }
         id('dimensions').textContent = result.w + ' × ' + result.h + ' px';
-        state.textContent = failed ? '网络字体不可用，已改用系统字体' : rows.length + ' 篇 · 1 张 PNG';
+        state.textContent = failed
+          ? '网络字体不可用，已改用系统字体'
+          : rows.length + ' 篇 · 1 张 PNG';
         state.title = failed;
         plan = result;
         dl.disabled = false;

@@ -84,7 +84,8 @@ function readProduct(item) {
     warning: typeof item.warning === 'string' ? item.warning : '',
     original: title,
     title: cleanTitle || title,
-    creator: author,
+    creator: item.shop || author,
+    shopId: validShop(item.shopId) ? item.shopId : '',
     shop: item.shop || '',
     players,
     expected,
@@ -109,7 +110,7 @@ function sourceField(p) {
 }
 
 function matchesRecord(no, skip) {
-  return records().find((x) => x.booth === no && x.id !== skip);
+  return libraryRows().find((x) => x.booth === no && x.id !== skip);
 }
 function installed() {
   return document.documentElement.dataset.boothReader === '1';
@@ -144,7 +145,7 @@ function monitorReader(controller) {
       : boothReader === 'no-api'
         ? '脚本已运行，但没有联网权限'
         : '本页未检测到读取脚本';
-    id('readerUpdate').hidden = !ready || readerV2();
+    id('readerUpdate').hidden = !ready || document.documentElement.dataset.boothShop === '1';
     check.hidden = help.hidden = ready;
     if (ready) {
       help.open = false;
@@ -210,7 +211,7 @@ async function fetchReader(path, signal) {
         return;
       }
       if (reply?.key !== key) return;
-      if (['商品资料', '商品正文', '封面'].includes(reply.stage)) {
+      if (['店铺目录', '商品资料', '商品正文', '封面'].includes(reply.stage)) {
         if (progress) {
           progress.textContent = '正在读取' + reply.stage + '…';
           progress.hidden = false;
@@ -364,6 +365,7 @@ function draftOf(p, i = 0) {
     title,
     original,
     creator,
+    shopId: p.shopId,
     shop,
     players,
     system,
@@ -389,6 +391,7 @@ function boothLocal(d) {
     id: String(d.id),
     title: d.name,
     shop: d.shop?.name || '',
+    shopId: parseShop(d.shop?.url || ''),
     summary: d.description || '',
     price: d.price || '',
     parts: [],
@@ -434,12 +437,13 @@ function boothInput(x, paint) {
       paint();
     }
     input.value = p.id;
+    x.shop = p.shop || '';
+    x.shopId = p.shopId || '';
     for (let k of [
       'title',
       'creator',
       'original',
       'story',
-      'shop',
       'players',
       'system',
       'expected',
@@ -450,7 +454,7 @@ function boothInput(x, paint) {
     hint.textContent =
       (dup ? '此编号已在手记中。' : '') +
       (p.warning || '已填入商品资料。') +
-      (p.creator ? '请核对作者。' : '未找到明确作者，只填了店铺名。');
+      (p.shop ? '已将店铺名填为作者。' : '');
     const sources = sourceField(p);
     area.innerHTML =
       (p.images.length
@@ -530,6 +534,10 @@ function boothInput(x, paint) {
   go.onclick = async () => {
     let no = parseNo(input.value);
     if (!no) {
+      if (parseShop(input.value) && id('shopImport')) {
+        id('shopImport').click();
+        return;
+      }
       hint.textContent = '请输入商品编号或完整的 BOOTH 商品链接。';
       return;
     }
@@ -584,11 +592,12 @@ function boothInput(x, paint) {
     }
   };
 }
-function batchDialog() {
+function batchDialog(dest = 'played') {
   modal(
     '批量导入 BOOTH',
     '<div class="stack">' +
       readerStatus() +
+      destinationField('batchDest', dest) +
       '<p class="sub">每行一条链接或编号，最多 20 条。自动跳过重复编号，默认取第一张图。导入后均为仅本机记录，实际跑团日期与用时留空。</p><textarea rows="5" id="batchText" placeholder="https://booth.pm/ja/items/…"></textarea><div class="between">' +
       check('batchPics', '一并保存封面', true) +
       '<button id="runBatch">获取资料</button></div><div id="results" class="stack"></div><div class="between"><span class="sub" id="bState"></span><button class="primary" id="applyBatch" disabled>导入所选</button></div></div>',
@@ -615,7 +624,7 @@ function batchDialog() {
     run.disabled = saveBtn.disabled = true;
     boxlist.replaceChildren();
     drafts = [];
-    let seen = new Set(records().map((r) => r.booth));
+    let seen = new Set(libraryRows().map((r) => r.booth));
     for (let [i, s] of lines.entries()) {
       if (signal.aborted) return;
       let n = parseNo(s),
@@ -651,14 +660,16 @@ function batchDialog() {
     status.textContent = '可导入 ' + drafts.length + ' 篇';
   };
   saveBtn.onclick = async () => {
-    let next = drafts.filter(([, box]) => box.checked).map(([x]) => normalize(x));
+    let next = drafts
+      .filter(([, box]) => box.checked)
+      .map(([x]) => normalize({ ...x, shelf: id('batchDest').value }));
     if (!next.length) return toast('至少选择一篇');
     try {
       saveBtn.disabled = true;
       await save([...next, ...local]);
       closeModal();
-      reset();
-      toast('已导入 ' + next.length + ' 篇本机记录');
+      reset(next[0].shelf);
+      toast('已导入 ' + next.length + ' 个模组');
     } catch (e) {
       saveBtn.disabled = false;
       fail(e);
