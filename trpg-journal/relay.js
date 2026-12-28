@@ -1,6 +1,6 @@
 'use strict';
 const relayStorage='interlude:booth-relay';
-const defaultRelay='';
+const defaultRelay='https://coccoc-booth.18163163042a.workers.dev';
 const deployBooth='https://deploy.workers.cloudflare.com/?url=https://github.com/1842a-droid/coccoc/tree/main/worker';
 function relayOrigin(value){
   let raw=String(value||'').trim();
@@ -137,10 +137,11 @@ function openReaderSettings(address=boothRelay,parentSignal){
   panel.innerHTML='<div class="modalHead"><h2 id="relayHeading">BOOTH 导入设置</h2>'+
     '<button type="button" class="icon" aria-label="关闭" id="relayClose">'+icon('x')+'</button></div>'+
     '<div class="translatorBody stack">'+
-    '<p class="sub">手机和电脑都能用。连接自己的 Cloudflare Worker 后，粘贴链接即可导入，无需浏览器扩展。</p>'+
+    '<p class="sub">手记已提供默认读取服务，粘贴 BOOTH 链接即可导入。手机和电脑都无需安装扩展。</p>'+
     field('读取服务地址',input('relayURL',address,'https://名称.账号.workers.dev','inputmode="url" spellcheck="false" autocomplete="off"'))+
-    '<p class="sub">只向该地址请求公开的商品编号、图片序号或店铺目录。请只连接可信服务。地址仅保存在当前浏览器。</p>'+
-    '<details><summary>还没有读取服务？</summary><div class="sub">'+
+    '<button type="button" id="relayDefault" class="link">恢复默认地址</button>'+
+    '<p class="sub">只向该地址请求公开的商品、封面或店铺目录。自定义地址仅保存在当前浏览器，请只连接可信服务。</p>'+
+    '<details><summary>使用自己的 Worker 或油猴脚本</summary><div class="sub">'+
     '登录 Cloudflare 后，<a class="linkout" href="'+deployBooth+'" target="_blank" rel="noopener noreferrer">部署 BOOTH 服务 ↗</a>。部署完成后打开生成的 workers.dev 网址，点击「在幕间手记中启用」，也可以直接把地址填到上方。'+
     '<br>已有油猴时可以继续使用<a class="linkout" href="./booth-reader.user.js" target="_blank" rel="noopener">读取脚本 ↗</a>。也可从文件或文本手动导入。</div></details>'+
     '<div class="sub" id="relayMessage" role="status"></div></div>'+
@@ -149,10 +150,17 @@ function openReaderSettings(address=boothRelay,parentSignal){
   document.body.append(panel);
   const url=id('relayURL'),status=id('relayMessage'),connect=id('relayConnect'),off=id('relayOff');
   off.hidden=!boothRelay;
+  const resetURL=id('relayDefault');
+  url.oninput=()=>{resetURL.hidden=url.value.trim().replace(/\/+$/,'')===defaultRelay};
+  resetURL.onclick=()=>{url.value=defaultRelay;url.oninput();status.textContent='已填入默认地址，点击「连接并保存」即可启用。'};
+  url.oninput();
   function close(){life.abort();panel.close();panel.remove()}
   parentSignal?.addEventListener('abort',close,{once:true,signal:life.signal});
   function commit(origin){
-    try{localStorage.setItem(relayStorage,origin)}catch{throw Error('无法保存地址，请允许浏览器存储。')}
+    try{
+      if(origin===defaultRelay)localStorage.removeItem(relayStorage);
+      else localStorage.setItem(relayStorage,origin);
+    }catch{throw Error('无法保存地址，请允许浏览器存储。')}
     boothRelay=origin;
     close();
     document.dispatchEvent(new Event('interlude:booth-change'));
@@ -165,13 +173,13 @@ function openReaderSettings(address=boothRelay,parentSignal){
     try{
       const origin=relayOrigin(url.value);
       if(!origin)throw Error('请先填写 Worker 地址。');
-      connect.disabled=url.disabled=off.disabled=true;
+      connect.disabled=url.disabled=off.disabled=resetURL.disabled=true;
       status.textContent='正在连接读取服务…';
       const response=await requestRelay(origin,'/status',life.signal);
       if(response?.reader!=='coccoc-booth'||response.version!==1)throw Error('请使用幕间手记专用的 BOOTH 服务。');
       if(!life.signal.aborted)commit(origin);
     }catch(e){status.textContent=e.message}
-    finally{connect.disabled=url.disabled=off.disabled=false}
+    finally{connect.disabled=url.disabled=off.disabled=resetURL.disabled=false}
   };
   url.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();connect.click()}};
   panel.showModal();
