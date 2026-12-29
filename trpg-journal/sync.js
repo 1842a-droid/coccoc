@@ -41,9 +41,47 @@ async function applySnapshot(plan,chosen){
   onlineView=false;
   return changes.length;
 }
+// Compact repeated browser SDP syntax only. Keep unpredictable values and
+// unfamiliar browser extensions intact. These dictionary indices are stable.
+const pairTerms=[
+  'v=0\r\no=- ',
+  ' 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\na=group:BUNDLE 0\r\n',
+  'a=extmap-allow-mixed\r\n','a=msid-semantic: WMS\r\n',
+  'm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\nc=IN IP4 0.0.0.0\r\n',
+  ' UDP/DTLS/SCTP webrtc-datachannel\r\nc=IN IP4 0.0.0.0\r\n',
+  'a=candidate:',' 1 udp ',' 1 UDP ',' typ host generation 0',' network-cost 999',
+  ' network-id ',' network-cost ',' typ host','.local ','192.168.','a=ice-ufrag:',
+  'a=ice-pwd:','a=ice-options:trickle\r\n','a=setup:actpass','a=setup:active',
+  'a=mid:0\r\na=sctp-port:5000\r\na=max-message-size:262144\r\n',
+  'a=mid:0\r\n','a=sctp-port:5000\r\n','a=max-message-size:','a=end-of-candidates\r\n',
+  'a=group:BUNDLE ','a=msid-semantic:','m=application ','a=fingerprint:sha-256 ',
+  'IN IP4 127.0.0.1','\r\n'
+];
+function unpackPairTerms(raw){
+  const plain=raw.replace(/\x00([A-Z0-5])/g,(_,i)=>{
+    const index='ABCDEFGHIJKLMNOPQRSTUVWXYZ012345'.indexOf(i);
+    return pairTerms[index];
+  });
+  return plain.replace(/\x00!([a-zA-Z0-9+/]{43}=)/g,(_,value)=>{
+    const bytes=atob(value);
+    return 'a=fingerprint:sha-256 '+Array.from(bytes,c=>c.charCodeAt(0).toString(16).padStart(2,'0').toUpperCase()).join(':');
+  });
+}
+function packPairTerms(sdp){
+  if(sdp.includes('\0'))return '';
+  let raw=sdp.replace(/a=fingerprint:sha-256 ((?:[A-F0-9]{2}:){31}[A-F0-9]{2})/g,(_,hex)=>
+    '\0!'+btoa(String.fromCharCode(...hex.split(':').map(b=>parseInt(b,16)))));
+  pairTerms.forEach((term,i)=>{raw=raw.replaceAll(term,'\0'+'ABCDEFGHIJKLMNOPQRSTUVWXYZ012345'[i])});
+  return unpackPairTerms(raw)===sdp?raw:'';
+}
 async function pairingCode(sdp){
   const bytes=new TextEncoder().encode(sdp);
   if(bytes.length>24576)throw Error('网络信息过长，请用同步文件。');
+  const compact=packPairTerms(sdp);
+  if(compact){
+    const packed=new TextEncoder().encode(compact);
+    if(packed.length<bytes.length&&packed.length<1200)return 'MJ2T'+btoa(String.fromCharCode(...packed));
+  }
   const zip=typeof CompressionStream==='function';
   const data=zip?new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer()):bytes;
   return (zip?'MJ1Z':'MJ1T')+btoa(String.fromCharCode(...data));
@@ -65,8 +103,13 @@ function localSDP(sdp){
 }
 async function decodePairing(input){
   const raw=input.replace(/\s+/g,'');
-  if(!/^MJ1[ZT][a-zA-Z0-9+/=]+$/.test(raw)||raw.length>36000)throw Error('请粘贴完整的配对码。');
+  if(!/^MJ(?:1[ZT]|2T)[a-zA-Z0-9+/=]+$/.test(raw)||raw.length>36000)throw Error('请粘贴完整的配对码。');
   const b=Uint8Array.from(atob(raw.slice(4)),c=>c.charCodeAt(0));
+  if(raw.startsWith('MJ2T')){
+    const sdp=unpackPairTerms(new TextDecoder().decode(b));
+    if(sdp.length>24576||sdp.includes('\0'))throw Error('配对码无效或过长。');
+    return localSDP(sdp);
+  }
   if(raw[3]==='T')return localSDP(new TextDecoder().decode(b));
   if(typeof DecompressionStream!=='function')throw Error('此浏览器无法解压配对码，请用同步文件。');
   const stream=new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate')).getReader();
@@ -110,7 +153,7 @@ function getQrLibrary(scanner){
 function pairPayload(first,code){
   if(!first)return 'MJ55A:'+code;
   const page=new URL('index.html',location.href);
-  page.search='?v=55';page.hash='pair='+code;
+  page.search='?v=56';page.hash='pair='+code;
   return page.href;
 }
 function parsePairQr(text,first){
@@ -124,8 +167,8 @@ function parsePairQr(text,first){
     if(url.origin!==here.origin||url.pathname!==here.pathname||!url.hash.startsWith('#pair='))throw Error('请扫描手记的配对二维码。');
     if(first)throw Error('这是发起码。请扫描另一台设备生成的回应码。');
     code=url.hash.slice(6);
-  }else if(/^MJ1[ZT]/.test(s))code=s;
-  if(!/^MJ1[ZT][a-zA-Z0-9+/]+={0,2}$/.test(code)||code.length>36000)throw Error('二维码不是有效的手记配对码。');
+  }else if(/^MJ(?:1[ZT]|2T)/.test(s))code=s;
+  if(!/^MJ(?:1[ZT]|2T)[a-zA-Z0-9+/]+={0,2}$/.test(code)||code.length>36000)throw Error('二维码不是有效的手记配对码。');
   return code;
 }
 async function showPairQr(canvas,first,code,isCurrent=()=>true){
@@ -142,6 +185,14 @@ async function showPairQr(canvas,first,code,isCurrent=()=>true){
   c.fillStyle='#fff';c.fillRect(0,0,canvas.width,canvas.height);
   c.fillStyle='#090d14';
   for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(qr.isDark(y,x))c.fillRect((x+4)*unit,(y+4)*unit,unit,unit);
+  if(canvas.parentElement&&canvas.style){
+    const d=window.devicePixelRatio||1;
+    const available=Math.min(canvas.parentElement.clientWidth-2,400,Math.max(255,window.innerHeight*.51));
+    const squares=n+8;
+    const scale=Math.floor(available*d/squares);
+    canvas.style.width=scale>=3?Math.round(squares*scale)/d+'px':'';
+    canvas.style.maxWidth='100%';
+  }
   canvas.hidden=false;
 }
 function syncDevices(invite=''){
