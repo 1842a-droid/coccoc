@@ -1,4 +1,4 @@
-function takeBoothPage(){
+async function takeBoothPage(){
   const D=document,L=location,H=L.hostname;
   const ok=/^([a-z0-9-]+\.)?booth\.pm$/.test(H)&&L.protocol==='https:';
   if(!ok)return alert('请在已打开的 BOOTH 公开商品页或店铺中使用书签。');
@@ -6,14 +6,14 @@ function takeBoothPage(){
   const id=path.match(/^\/items\/([1-9]\d{0,9})\/?$/)?.[1];
   const shop=H.endsWith('.booth.pm')?H.split('.')[0]:'';
   const one=(s,r=D)=>r.querySelector(s),all=(s,r=D)=>Array.from(r.querySelectorAll(s));
-  const txt=e=>e?.innerText?.trim()||'',meta=k=>one('meta[property="og:'+k+'"]')?.content||'';
+  const txt=e=>(e?.innerText||e?.textContent)?.trim()||'',meta=k=>one('meta[property="og:'+k+'"]')?.content||'';
   const clean=(s,n=350)=>String(s?.ja||s?.en||(typeof s==='string'||typeof s==='number'?s:'')).trim().slice(0,n);
   const adult=/R[- ]?18\b/i;
   const price=s=>String(s||'').normalize('NFKC').match(/¥\s*[\d,]+(?:\s*[~〜-]\s*¥?\s*[\d,]+)?|[\d,]+\s*円|無料/)?.[0]||'';
   const send=data=>{
     let value=encodeURIComponent(JSON.stringify(data));
     if(value.length>185000)return alert('这一页资料过长，请改用保存网页导入。');
-    L.assign('https://1842a-droid.github.io/coccoc/trpg-journal/index.html?v=53#booth-page='+value);
+    L.assign('https://1842a-droid.github.io/coccoc/trpg-journal/index.html?v=54#booth-page='+value);
   };
   if(/年齢確認|年龄确认|年齡確認|Just a moment|Access denied/i.test(D.title))return alert('请在公开的 BOOTH 商品或店铺页面使用。');
   if(id){
@@ -71,7 +71,8 @@ function takeBoothPage(){
   if(!shop||!/^\/?(items\/?)?$/.test(path))return alert('请打开 BOOTH 商品页或店铺首页再使用。');
   const list=new Map(),skip=new Set();
   let owner=txt(one('h1'))||D.title.replace(/ - BOOTH$/i,'');
-  for(const e of all('[data-item]')){
+  function collect(doc){
+  for(const e of all('[data-item]',doc)){
     try{
       const v=JSON.parse(e.dataset.item),n=String(v.id);
       if(!/^[1-9]\d{0,9}$/.test(n)||!v.name||list.size>=100)continue;
@@ -80,20 +81,55 @@ function takeBoothPage(){
       list.set(n,{id:n,title:clean(v.name),price:clean(v.price,60),category:clean(v.category?.name,50)});
     }catch{}
   }
-  for(const a of all('a[href*="/items/"]')){
-    let u;try{u=new URL(a.href);}catch{continue;}
+  for(const a of all('a[href*="/items/"]',doc)){
+    let u;try{u=new URL(a.getAttribute("href"),L.href);}catch{continue;}
     const n=u.pathname.match(/^\/(?:[a-z-]+\/)?items\/([1-9]\d{0,9})\/?$/i)?.[1];
     if(!n||![H,'booth.pm'].includes(u.hostname)||list.has(n)||skip.has(n)||list.size>=100)continue;
     const title=clean(txt(a)||one('img',a)?.alt||a.title);
     const row=txt(a.closest('li,article,.item-card,.shop-item')||a.parentElement);
     if(title&&!adult.test(title+row)&&!/^https?:/i.test(title))list.set(n,{id:n,title,price:price(row)});
   }
+  }
+  const number=Number(new URL(L.href).searchParams.get('page'))||1;
+  let pages=0,complete=false,doc=D;
+  try{
+    for(let page=1;page<=80;page++){
+      if(number!==page){
+        await new Promise(r=>setTimeout(r,850));
+        const url=new URL(page===1?'/':'/items?page='+page,L.origin);
+        const stop=new AbortController(),timer=setTimeout(()=>stop.abort(),16000);
+        try{
+          const res=await fetch(url,{credentials:'omit',mode:'same-origin',redirect:'error',signal:stop.signal});
+          if(!res.ok)break;
+          const t=D.createElement('template');
+          t.innerHTML=await res.text();
+          doc=t.content;
+          if(!one('[data-item],.shop-item,.item-card',doc))break;
+        }finally{clearTimeout(timer)}
+      }else doc=D;
+      const before=list.size;
+      collect(doc);
+      pages++;
+      if(list.size>=100||encodeURIComponent(JSON.stringify(Array.from(list.values()))).length>=160000||(!list.size&&page>1))break;
+      const more=all('link[rel~="next"],a[rel~="next"],a[href*="page="]',doc).some(a=>{
+        try{
+          const u=new URL(a.getAttribute('href'),L.href);
+          return u.origin===L.origin&&/^\/(?:[a-z-]+\/)?(?:items\/?)?$/.test(u.pathname)&&Number(u.searchParams.get('page'))===page+1;
+        }catch{return false}
+      });
+      if(!more){complete=true;break}
+      if(page>1&&list.size===before)break;
+    }
+  }catch{}
+  if(!complete)collect(D);
   if(!list.size)return alert('本页没有找到公开的商品，请等商品显示后再试。');
-  send({slug:shop,shop:clean(owner,160),list:Array.from(list.values())});
+  const items=Array.from(list.values());
+  while(encodeURIComponent(JSON.stringify(items)).length>178000){items.pop();complete=false}
+  send({slug:shop,shop:clean(owner,160),list:items,pages,complete});
 }
 
 // The bookmark is self-contained. It never loads code from another origin.
-const launch='('+takeBoothPage.toString().replace(/\s*\n\s*/g,' ')+')()';
+const launch='void ('+takeBoothPage.toString().replace(/\s*\n\s*/g,' ')+')()';
 const bookmark='javascript:'+encodeURIComponent(launch);
 const drag=document.getElementById('drag'),copy=document.getElementById('copy');
 const message=document.getElementById('result'),raw=document.getElementById('raw');
@@ -103,7 +139,13 @@ drag.onclick=e=>{
   message.textContent='电脑请拖到书签栏。手机请用下方的复制按钮。';
 };
 raw.value=bookmark;
+const small=String.raw`javascript:void(function(){var h=location.hostname.match(/^(?:([\w-]+)\.)?booth\.pm$/),m=location.pathname.match(/\/items\/(\d+)/);if(h&&(m||h[1]))location.assign('https://1842a-droid.github.io/coccoc/trpg-journal/index.html?v=54#booth'+(m?'='+m[1]:'-shop='+h[1]))})()`;
+document.getElementById('copyShort').onclick=async()=>{
+  try{await navigator.clipboard.writeText(small);message.textContent='短书签已复制，替换书签网址即可。'}
+  catch{raw.hidden=false;raw.value=small;raw.focus();raw.select();message.textContent='请复制下方短书签。'}
+};
 copy.onclick=async()=>{
+  raw.value=bookmark;
   try{
     await navigator.clipboard.writeText(bookmark);
     message.textContent='已复制。请编辑书签，把原网址全部替换成刚复制的内容。';

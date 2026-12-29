@@ -226,7 +226,7 @@ function normalize(x,treeData=folders) {
     Number.isInteger(x.rating * 2) && typeof x.rating === 'number' && x.rating >= 0 && x.rating <= 5
       ? x.rating
       : 0;
-  r.design = Number.isInteger(x.design) && x.design >= 0 && x.design < 6 ? x.design : 0;
+  r.design = Number.isInteger(x.design) && x.design > 5 && x.design <= 4294967295 ? x.design : 0;
   r.booth = (r.booth.match(/items\/(\d+)/) || r.booth.match(/^#?(\d+)$/))?.[1] || '';
   restoreVersions(r,x);
   r.fav = x.fav === true;
@@ -486,7 +486,7 @@ function detail(x) {
   modal(
     x.demo ? '示例模组' : '模组详情',
     '<div class="stack">' +
-      (x.image ? '<img class="detailCover" alt="模组封面" src="' + x.image + '">' : '') +
+      (x.image ? '<img class="detailCover" alt="模组封面" src="' + x.image + '">' : '<canvas id="detailType" class="detailCover" width="900" height="494"></canvas>') +
       '<div><div class="between"><h3 class="detailTitle">' +
       esc(x.title) +
       '</h3>' +
@@ -523,6 +523,7 @@ function detail(x) {
       '<button id="single" class="primary">' + icon('export') + '导出图片</button>' +
       '</div></div>',
   );
+  if(id('detailType'))drawType(id('detailType'),x,prefs.titleFont);
   if (id('deleteNow')) {
     id('close').before(id('deleteNow'));
     id('deleteNow').onclick = () => deleteRecords([x]).catch(fail);
@@ -532,7 +533,12 @@ function detail(x) {
   if (id('single')) id('single').onclick = () => studio(x);
 }
 async function imageData(file) {
-  let im = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  let im;
+  try{im=await createImageBitmap(file,{imageOrientation:'from-image'})}
+  catch{
+    const url=URL.createObjectURL(file);
+    try{im=await picture(url)}finally{URL.revokeObjectURL(url)}
+  }
   let s = Math.min(1, 1500 / im.width, 2400 / im.height);
   let cv = document.createElement('canvas');
   cv.width = Math.max(1, Math.round(s * im.width));
@@ -541,7 +547,7 @@ async function imageData(file) {
   c.fillStyle = 'white';
   c.fillRect(0, 0, cv.width, cv.height);
   c.drawImage(im, 0, 0, cv.width, cv.height);
-  im.close();
+  im.close?.();
   return cv.toDataURL('image/jpeg', 0.88);
 }
 id('new').onclick = () => edit();
@@ -550,6 +556,7 @@ id('quick').onclick = () => {
   id('fbooth').focus();
 };
 function showMenu(toggle) {
+  if(toggle)id('restoreCovers').dataset.items=missingCovers().join(',');
   id('menu').hidden = !toggle;
   id('more').setAttribute('aria-expanded', String(toggle));
 }
@@ -564,7 +571,7 @@ document.addEventListener('keydown', (e) => {
 
 function edit(src,quick=false,pickup=null) {
   const fresh=!src||src.demo;
-  const x=fresh?{id:uid(),groups:idsFor(currentFolder()),tags:byTag,design:records().length%6,
+  const x=fresh?{id:uid(),groups:idsFor(currentFolder()),tags:byTag,design:0,
     system:'CoC 6版',fav:filter==='fav',rating:0,shared:false,creator:byAuthor.startsWith('=')?byAuthor.slice(1):''}:{...src};
   const f = (k, l, p = '', extra = '') => field(l, input('f' + k, x[k], p, extra)),
     a = (k, l, p) =>
@@ -630,18 +637,9 @@ function edit(src,quick=false,pickup=null) {
       '</div>' +
       f('author', '手记署名', '选填') +
 
-      '</div></details><details><summary>封面与标题样式</summary><div class="stack">'+
+      '</div></details><details><summary>封面</summary><div class="stack">'+
       '<div class="between"><b>封面</b><button type="button" class="link" id="clearImg">移除封面</button></div><input type="file" id="file" hidden accept="image/jpeg,image/png,image/webp,image/gif"><button id="upload" type="button" class="upload"></button>' +
-      field(
-        '无图时的标题样式',
-        '<select id="fdesign">' +
-          opts(
-            coverNames.map((t, i) => [i, t]),
-            x.design,
-          ) +
-          '</select>',
-      ) +
-
+      '<div class="row"><button type="button" id="randomCover">随机封面</button><button type="button" id="undoCover" class="link" hidden>还原</button><span class="sub">点封面可上传图片</span></div>' +
       '</div></details><div class="row">'+
       check('ffav', '收藏模组', x.fav) +
       check('fshared', '加入公开清单', x.shared) +
@@ -650,11 +648,16 @@ function edit(src,quick=false,pickup=null) {
       (!fresh ? '<button type="button" id="del" class="link red">删除记录</button>' : '') +
       '<button type="button" id="cancel">取消</button><button class="primary" id="submit">保存</button></div></form>',
   );
+  let beforeRoll=null;
   const repaint = () => {
     id('upload').innerHTML = x.image
       ? '<img alt="更换封面" src="' + x.image + '">'
-      : icon('pic') + '添加封面（可选）';
-    id('clearImg').hidden = !x.image;
+      : '<canvas id="coverPreview" width="900" height="494" aria-label="上传封面"></canvas>';
+    if(!x.image)drawType(id('coverPreview'),{...x,title:id('ftitle').value,creator:id('fcreator').value,system:id('fsystem')?.value,booth:parseNo(id('fbooth').value)},prefs.titleFont);
+    else beforeRoll=null;
+    id('clearImg').hidden = !x.image && !x.design;
+    id('randomCover').textContent=x.design&&!x.image?'换一张':'随机封面';
+    id('undoCover').hidden=!beforeRoll;
     paintRating(x.rating);
   };
   const importBooth=boothInput(x, repaint, quick);
@@ -684,8 +687,15 @@ function edit(src,quick=false,pickup=null) {
   if(pickup)importBooth(pickup);
   id('cancel').onclick = closeModal;
   id('upload').onclick = () => id('file').click();
+  id('randomCover').onclick=()=>{
+    beforeRoll??={image:x.image,design:x.design};
+    x.design=6+Math.floor(Math.random()*4294967289);
+    x.image='';repaint();
+  };
+  id('undoCover').onclick=()=>{Object.assign(x,beforeRoll);beforeRoll=null;repaint()};
+  for(const k of ['ftitle','fcreator','fsystem'])id(k)?.addEventListener('input',()=>{if(!x.image)repaint()});
   id('clearImg').onclick = () => {
-    x.image = '';
+    x.image = '';x.design=0;beforeRoll=null;
     repaint();
   };
   id('file').onchange = async (e) => {
@@ -727,7 +737,7 @@ function edit(src,quick=false,pickup=null) {
     }
     x.shared = id('fshared').checked;
     x.fav = id('ffav').checked;
-    x.design = +id('fdesign').value;
+    if(x.image)x.design=0;
     const boothNumber=parseNo(x.booth);
     if(id('entryVersions').dataset.booth!==boothNumber){
       if(x.variants?.length&&x.variantKey!=='manual')x.price='';
@@ -811,12 +821,14 @@ function cleanPrefs(p) {
   a.showDemo = p.showDemo !== false;
   return a;
 }
+id('restoreCovers').onclick=restoreCovers;
+id('syncDevices').onclick=syncDevices;
 id('translationSettings').onclick = () => openTranslationSettings();
 id('settings').onclick = () => {
   modal(
     '网站设置',
     '<form id="config" class="stack">' +
-      '<button type="button" class="between" id="configTranslation">翻译设置<span class="sub">' + esc(translatorLabel()) + ' ›</span></button>' +
+      '<button type="button" class="between" id="configTranslation">翻译与密钥<span class="sub">' + esc(translatorLabel()) + ' ›</span></button>' +
       field('手记标题', input('setName', prefs.name, '幕间手记', 'maxlength="36" required')) +
       field(
         '桌面每行卡片数',
@@ -1054,6 +1066,7 @@ async function boot() {
     stored;
   try {
     await useDB();
+    await loadLocalKeys();
 
     let groupData,tagData,planData;
     [local, removed, stored, posterPrefs, authorStars,groupData,tagData,planData] = await Promise.all(
@@ -1104,6 +1117,13 @@ boot().then(()=>{
     try{openBoothPickup(boothPickup)}
     catch{toast('书签资料不完整，请回到 BOOTH 页面重新导入。')}
     finally{boothPickup=''}
+    return;
+  }
+  const shopLink=location.hash.match(/^#booth-shop=([a-z0-9-]{1,63})$/);
+  if(shopLink&&validShop(shopLink[1])&&!box.open&&!id('quick').disabled){
+    history.replaceState(null,'',location.pathname+location.search);
+    shopDialog('https://'+shopLink[1]+'.booth.pm/',currentFolder()||'want');
+    id('readShop').focus();
     return;
   }
   const item=location.hash.match(/^#booth=(?:([a-z0-9-]{1,63})\/)?([1-9]\d{0,9})$/);

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         幕间手记 · BOOTH 读取
 // @namespace    https://1842a-droid.github.io/coccoc/
-// @version      1.3.0
+// @version      1.4.0
 // @updateURL    https://1842a-droid.github.io/coccoc/trpg-journal/booth-reader.user.js
 // @downloadURL  https://1842a-droid.github.io/coccoc/trpg-journal/booth-reader.user.js
 // @noframes
@@ -35,23 +35,21 @@
   }
   if (root.dataset.boothReaderProtocol === '2') return;
   const images = new Map();
-  let priceAccess = null, shopAccess = false,
+  let coverAccess = null, shopAccess = false,
     until = 0,
     quota = 0,
     active = false;
   function allow(e) {
     if (!e.isTrusted || !e.target?.closest) return;
-    let b = e.target.closest('#getItem,#runBatch,#readShop,#bringShop,#readPrices,[data-photo],#fbooth');
-    if (!b || !b.closest('dialog[open]') || (e.type === 'keydown' && e.key !== 'Enter')) return;
-    priceAccess = null;
-    if (b.id === 'readPrices') {
-      const checked = b.closest('dialog').querySelectorAll('.include[data-booth]:checked');
-      priceAccess = new Set(Array.from(checked, el => el.dataset.booth).filter(n => /^[1-9]\d{0,9}$/.test(n)));
-      shopAccess = false;
-      until = Date.now() + 900000;
-      quota = priceAccess.size;
+    let b = e.target.closest('#getItem,#runBatch,#readShop,#bringShop,#pasteData,#localFile,[data-photo],#fbooth');
+    if(e.type==='click' && e.target.closest('#restoreCovers')){
+      const ids=document.getElementById('restoreCovers').dataset.items||'';
+      coverAccess=new Set(ids.split(',').filter(n=>/^[1-9]\d{0,9}$/.test(n)));
+      shopAccess=false;quota=coverAccess.size;until=Date.now()+3600000;
       return;
     }
+    if (!b || !b.closest('dialog[open]') || (e.type === 'keydown' && e.key !== 'Enter')) return;
+    coverAccess = null;
     const large = ['runBatch', 'readShop', 'bringShop'].includes(b.id);
     until = Date.now() + (large ? 900000 : 65000);
     quota = b.id === 'readShop' ? 80 : b.id === 'bringShop' ? 240 : b.id === 'runBatch' ? 40 : 2;
@@ -60,11 +58,11 @@
   document.addEventListener('paste', allow, true);
   document.addEventListener('click', allow, true);
   document.addEventListener('keydown', allow, true);
-  function load(url, kind) {
+  function load(url, kind, responseType='blob') {
     const pic = kind === '封面';
     const wait = kind === '商品正文' ? 8000 : 18000;
     const site = pic ? 'booth.pximg.net' : 'booth.pm';
-    return new Promise((resolve, reject) => {
+    const result=new Promise((resolve, reject) => {
       let handle,
         done = false;
       function finish(data, error) {
@@ -103,9 +101,15 @@
             if (typeof text !== 'string' || !text.trim()) return fail(kind + '返回内容为空。');
             return finish(text);
           }
-          const b = r.response;
-          if (!b || b.size > 12582912 || !/^image\/(jpe?g|png|gif|webp)$/i.test(b.type))
-            return fail('不支持的图片。');
+          let b = r.response;
+          if (Object.prototype.toString.call(b)==='[object ArrayBuffer]') {
+            const header = new Uint8Array(b,0,Math.min(12,b.byteLength));
+            const kind=header[0]===255&&header[1]===216?'jpeg':header[0]===137&&header[1]===80?'png':
+              String.fromCharCode(...header.slice(0,3))==='GIF'?'gif':String.fromCharCode(...header.slice(8,12))==='WEBP'?'webp':'';
+            if(kind)b=new Blob([b],{type:'image/'+kind});
+          }
+          if (!b || !b.size || b.size > 12582912 || !/^image\/(jpe?g|png|gif|webp)$/i.test(b.type))
+            return fail('未能取得 JPG、PNG、GIF 或 WebP 图片。');
           const reader = new FileReader();
           reader.onload = () => finish(reader.result);
           reader.onerror = () => fail('图片解析失败。');
@@ -121,7 +125,7 @@
           anonymous: true,
           redirect: 'error',
           timeout: wait,
-          ...(pic ? { responseType: 'blob' } : {}),
+          ...(pic ? { responseType } : {}),
           onload: receive,
           onerror: network,
           ontimeout: expired,
@@ -132,6 +136,10 @@
         network();
       }
     });
+    return result.catch(e=>{
+      if(pic&&responseType==='blob'&&/未能取得|格式异常/.test(e.message))return load(url,kind,'arraybuffer');
+      throw e;
+    });
   }
   function valid(u, n) {
     try {
@@ -140,6 +148,7 @@
         a.origin === 'https://booth.pximg.net' &&
         !a.username &&
         !a.password &&
+        !a.search && !a.hash && /^\/[\w./-]+$/.test(a.pathname) &&
         a.pathname.includes('/i/' + n + '/') &&
         /\.(?:jpe?g|png|webp|gif)$/i.test(a.pathname)
       );
@@ -218,7 +227,7 @@
        html.map(h=>h.price).sort().join(',')===json.map(v=>v.price).sort().join(','))return html;
     return json;
   }
-  async function item(n, progress) {
+  async function item(n, progress, photosOnly=false) {
     const link = 'https://booth.pm/ja/items/' + n;
     progress('商品资料');
     const json = await load(link + '.json', '商品资料');
@@ -230,11 +239,12 @@
     }
     if (!d || String(d.id) !== n || !d.name || d.is_adult || d.is_placeholder)
       throw Error('仅支持一般公开商品。');
-    let pics = (d.images || []).filter((p) => valid(p.original, n)).slice(0, 40);
+    let pics = (d.images || []).filter(Boolean).map(p=>({original:valid(p.original,n)?p.original:p.resized,resized:p.resized})).filter((p) => valid(p.original, n)).slice(0, 40);
     images.set(
       n,
       pics.map((p) => p.original),
     );
+    if(photosOnly)return;
     let sections = [], variants = boothVariants(d),
       warning = '';
     progress('商品正文');
@@ -310,14 +320,12 @@
       });
     }
     if (!seen.size) throw Error('无法识别这页的商品，未导入。');
-    const next = root.querySelector('a[rel~="next"]')?.getAttribute('href');
-    let more = false;
-    if (next) {
-      const u = new URL(next, base);
-      if (u.origin !== new URL(base).origin || Number(u.searchParams.get('page')) !== page + 1)
-        throw Error('店铺分页格式已变化，请检查下一页。');
-      more = true;
-    }
+    const more=Array.from(root.querySelectorAll('a[rel~="next"],a[href*="page="],link[rel~="next"]')).some(a=>{
+      try{
+        const u=new URL(a.getAttribute('href'),base);
+        return u.origin===new URL(base).origin&&/^\/(?:[a-z-]+\/)?(?:items\/?)?$/.test(u.pathname)&&Number(u.searchParams.get('page'))===page+1;
+      }catch{return false}
+    });
     return { list, more, excluded };
   }
   async function handle(data, send) {
@@ -334,8 +342,8 @@
     if (shopAccess !== !!shop) return respond(null, '请点击对应的读取按钮。');
     if (active) return respond(null, '上一次读取还在进行，请稍后再试。');
     if (Date.now() > until || quota <= 0) return respond(null, '请在表单内再次点击获取。');
-    if (priceAccess && (!m || m[2] !== undefined || !priceAccess.delete(m[1])))
-      return respond(null, '请在拼车中勾选要读取的模组。');
+    if (coverAccess && (!m || m[2]!=='0' || !coverAccess.delete(m[1])))
+      return respond(null,'请重新点「补齐 BOOTH 封面」。');
     active = true;
     quota--;
     try {
@@ -344,10 +352,16 @@
         respond(await shopPage(shop[1], +shop[2]));
       } else if (m[2] === undefined) respond(await item(m[1], progress));
       else {
-        const url = images.get(m[1])?.[+m[2]];
-        if (!url) throw Error('请重新获取商品。');
+        if(coverAccess&&!images.get(m[1])?.[0])await item(m[1],progress,true);
+        const url = !coverAccess&&data.photo&&valid(data.photo,m[1]) ? data.photo : images.get(m[1])?.[+m[2]];
+        if (!url) throw Error('该商品没有可用封面，请重新获取。');
         progress('封面');
-        respond(await load(url, '封面'));
+        try{respond(await load(url,'封面'))}
+        catch(e){
+          const thumb=data.thumb;
+          if(!valid(thumb,m[1])||thumb===url||!(/不存在|未能取得/.test(e.message)))throw e;
+          respond(await load(thumb,'封面'));
+        }
       }
     } catch (err) {
       respond(null, err.message || '读取失败');
@@ -358,7 +372,7 @@
 
   // Restrict communication to this document. Strings work across isolated script worlds.
   document.addEventListener('interlude:request', (e) => {
-    if (e.target !== document || typeof e.detail !== 'string' || e.detail.length > 240) return;
+    if (e.target !== document || typeof e.detail !== 'string' || e.detail.length > 1800) return;
     let data;
     try {
       data = JSON.parse(e.detail);
@@ -383,9 +397,10 @@
       if (!reply.stage) window.postMessage({ kind: 'interlude-response', ...reply }, origin);
     });
   });
+  root.dataset.boothCovers = '1';
   root.dataset.boothVariants = '1';
   root.dataset.boothShop = '1';
-  root.dataset.boothReaderVersion = '1.3.0';
+  root.dataset.boothReaderVersion = '1.4.0';
   root.dataset.boothReaderProtocol = '2';
   root.dataset.boothReader = '1';
 })();

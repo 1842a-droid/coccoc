@@ -107,8 +107,23 @@ function matchesRecord(no, skip) {
 function installed() {
   return document.documentElement.dataset.boothReader === '1';
 }
-async function localReader(path,signal){
-  if(document.documentElement.dataset.boothReader!=='1')throw Error('请粘贴商品页内容或选择本地文件。');
+function readerTip(){
+  return document.documentElement.dataset.boothReader==='no-api'?'脚本未获得跨站请求权限，请检查 Via 或油猴授权。':'链接获取需要 BOOTH 读取脚本。安装并启用后请刷新手记。';
+}
+function addScriptHelp(el,always=false){
+  if(!always&&installed()&&document.documentElement.dataset.boothCovers ==='1')return;
+  const link='https://1842a-droid.github.io/coccoc/trpg-journal/booth-reader.user.js';
+  const info=document.createElement('div');
+  info.className='sub scriptHelp';
+  info.innerHTML='<span>'+(installed()?'请更新读取脚本以支持书签和批量补图。':readerTip())+'</span> <a class="linkout" href="'+link+'" target="_blank" rel="noopener">安装脚本 ↗</a> <button type="button" class="link">复制 Via 脚本链接</button>';
+  info.querySelector('button').onclick=async()=>{
+    try{await navigator.clipboard.writeText(link);toast('已复制脚本网址')}
+    catch{prompt('请复制脚本网址',link)}
+  };
+  el.after(info);
+}
+async function localReader(path,signal,photo='',thumb=''){
+  if(!installed())throw Error(readerTip());
   if (signal?.aborted) throw Error('已取消');
   const key = crypto.randomUUID(),
     modern = document.documentElement.dataset.boothReaderProtocol === '2',
@@ -164,7 +179,7 @@ async function localReader(path,signal){
       document.addEventListener('interlude:response', onreply);
       arm(2000, '读取脚本未回应。请保存当前内容后刷新手记，检查油猴是否重复启用了脚本。');
       document.dispatchEvent(
-        new CustomEvent('interlude:request', { detail: JSON.stringify({ path, key }) }),
+        new CustomEvent('interlude:request', { detail: JSON.stringify({ path, key, photo, thumb }) }),
       );
     } else {
       window.addEventListener('message', onmsg);
@@ -423,54 +438,10 @@ function publicPhoto(value,no){
   }catch{}
   return '';
 }
-async function browserItem(no,signal,source,pageOnly=false){
-  const urls=itemPages(no,source);
-  let product;
-  if(pageOnly)product=webpage(await browserDownload(urls.page,signal));
-  else try{
-    const raw=await browserDownload(urls.json,signal);
-    const d=JSON.parse(raw);
-    if(d?.is_adult||d?.is_placeholder)throw directFailure('仅支持一般公开商品。',true);
-    if(String(d?.id)!==no||!d.name)throw Error('商品资料不完整。');
-    product=boothLocal(d);
-  }catch(e){
-    if(e.stop||signal?.aborted)throw e;
-    const html=await browserDownload(urls.page,signal);
-    product=webpage(html);
-  }
-  if(product.id!==no||!product.title)throw Error('返回的商品编号或名称不正确。');
-  product.shopId=product.shopId||parseShop(source);
-  product.images=product.images.filter(p=>publicPhoto(p.thumb,no)).slice(0,40);
-  product.direct=true;
-  return product;
-}
-async function fetchItem(no, signal, source='') {
-  const path='/item/'+no, locale=itemLocale(source);
-  if(installed()){
-    try{
-      const item=await localReader(path,signal);
-      if(String(item?.id)===no&&typeof item.title==='string')return readProduct(item);
-    }catch(e){if(signal?.aborted||/HTTP (401|403|429)/.test(e.message))throw e}
-  }
-  try{
-    const item=await relayReader(path,signal,locale);
-    return {...readProduct(item),viaRelay:true,locale};
-  }catch(e){
-    if(signal?.aborted||e.stop||[401,404,429].includes(e.status))throw e;
-    // An older deployment can reject the JSON request even for a public page.
-    // Try the public link in the current browser only, with no credentials.
-    try{return await browserItem(no,signal,source,e.status===403)}
-    catch(second){
-      if(signal?.aborted)throw second;
-      if(e.status===403){
-        const info=second.message.includes('超时')?'浏览器直连超时。':
-          second.message.includes('未找到商品资料')?'浏览器收到的页面没有可识别的商品资料。':
-          '浏览器直连也未能取得资料。';
-        e.message+=info;
-      }else if(second.stop)throw second;
-      throw e;
-    }
-  }
+async function fetchItem(no,signal) {
+  const item=await localReader('/item/'+no,signal);
+  if(String(item?.id)!==no||typeof item.title!=='string')throw Error('返回的商品编号或名称不正确。');
+  return readProduct(item);
 }
 function thumbHTML(p, i) {
   let u = p.images[i]?.thumb || '';
@@ -485,10 +456,11 @@ function thumbHTML(p, i) {
 async function fetchArt(p, i, signal) {
   if (i < 0 || !p.images[i]) return '';
   if (p.images[i].data) return imageData(await (await fetch(p.images[i].data)).blob());
-  const file=p.direct
-    ?await browserDownload(publicPhoto(p.images[i].original,p.id)||publicPhoto(p.images[i].thumb,p.id),signal,true)
-    :p.viaRelay?await relayReader('/item/'+p.id+'/image/'+i,signal,p.locale)
-    :await localReader('/item/' + p.id + '/image/' + i, signal);
+  const external=p.direct||p.fromFile;
+  const source=publicPhoto(p.images[i].original,p.id)||publicPhoto(p.images[i].thumb,p.id);
+  if(external&&!source)throw Error('图片地址无效。');
+  const file=external&&!installed()?await browserDownload(source,signal,true)
+    :await localReader('/item/'+p.id+'/image/'+i,signal,external?source:'',publicPhoto(p.images[i].thumb,p.id));
   if (!/^image\/(jpeg|webp|gif|png)$/.test(file.type) || file.size > 12 * 1024 * 1024)
     throw Error('封面文件不可用');
   return imageData(file);
@@ -509,7 +481,7 @@ function draftOf(p, i = 0) {
     loss,
     story,
     booth: p.id,
-    design: (records().length + i) % 6,
+    design: 0,
     groups: [],
     updated: Date.now(),
     spll:p.spll,
@@ -550,14 +522,17 @@ function openBoothPickup(value){
     const list=d.list.filter(valid).map(p=>({id:p.id,title:str(p.title),shop,shopId:slug,
       category:str(p.category,50),price:str(p.price,60),variants:[]}));
     if(!list.length)throw Error('没有可导入的商品。');
-    shopDialog('https://'+slug+'.booth.pm/','want',{list});
+    shopDialog('https://'+slug+'.booth.pm/','want',{list,pages:Number(d.pages)||1,complete:d.complete===true});
     return;
   }
   if(!valid(d))throw Error('未找到可导入的商品。');
   const safeList=(a,n)=>Array.isArray(a)?a.slice(0,n):[];
   const parts=safeList(d.parts,40).map(p=>({label:str(p?.label,140),body:str(p?.body,11500)})).filter(p=>p.body);
   const summary=str(d.summary,4000);
-  const images=safeList(d.images,12).map(url=>publicPhoto(url,d.id)).filter(Boolean).map(thumb=>({thumb}));
+  const images=[...new Map(safeList(d.images,12).map(url=>publicPhoto(url,d.id)).filter(Boolean).map(thumb=>{
+    const key=thumb.split('/i/').at(-1);
+    return [key,{thumb,original:thumb.replace(/\/c\/[^/]+\//,'/')}];
+  })).values()];
   const variants=boothVariants({variants:safeList(d.variants,80).map(p=>({
     id:str(p?.id,60),name:str(p?.name,200),price:str(p?.price,40)
   }))});
@@ -605,6 +580,7 @@ function boothInput(x, paint, quick) {
   quickCopy.append(visit,'，点「带回手记」书签即可导入。',pickupHelp,document.createElement('br'),
     '也可以',jsonCopy,'，全选复制，再粘贴回上面的链接框。');
   hint.after(quickCopy);
+  addScriptHelp(hint);
   const rawLink=id('rawLink');
   function linkToItem(no){
     go.textContent=!no&&parseShop(input.value)&&id('shopImport')?'按店铺导入':'获取';
@@ -709,9 +685,10 @@ function boothInput(x, paint, quick) {
     showVersions(p.id);
     hint.textContent =
       (dup ? '此编号已在手记中。' : '') +
-      (x.variants?.length>1?'已读取 '+x.variants.length+' 个版本，可在拼车时选择。':'') +
+      (x.variants?.length>1?'已读取 '+x.variants.length+' 个版本，可在价格栏选择。':'') +
       (p.warning || '已填入商品资料。') +
       (p.shop ? '已将店铺名填为作者。' : '');
+    paint();
     editor.import(v.story);
     area.innerHTML =
       (p.images.length
@@ -774,7 +751,7 @@ function boothInput(x, paint, quick) {
     buttons.forEach(
       (b, i) =>
         (b.onclick = () => {
-          if (p.fromFile && !p.images[i].data) {
+          if (!installed() && (p.direct||p.fromFile) && !p.images[i].data) {
             let u = p.images[i]?.thumb;
             if (/^https:\/\/booth\.pximg\.net\//.test(u))
               window.open(u.replace(/\/c\/[^/]+\//, '/'), '_blank', 'noopener,noreferrer');
@@ -783,8 +760,9 @@ function boothInput(x, paint, quick) {
           pick(i);
         }),
     );
-    if (buttons.length && (!p.fromFile || p.images[0].data)) pick(0);
-    else if (buttons.length) id('photoState').textContent = '点选商品图后可手动保存原图并上传。';
+    if(buttons.length&&p.direct)id('photoState').textContent=installed()?'点击一张小图，由读取脚本保存为封面。':'点小图可打开原图。自动保存封面需要安装上方的读取脚本。';
+    else if (buttons.length && (!p.fromFile || p.images[0].data)) pick(0);
+    else if (buttons.length) id('photoState').textContent = installed()?'点击一张小图，由读取脚本保存为封面。':'点选商品图后可手动保存原图并上传。';
   }
   go.onclick = async () => {
     let no = parseNo(input.value);
@@ -869,6 +847,7 @@ function batchDialog(dest = 'played') {
       check('batchPics', '一并保存封面', true) +
       '<button id="runBatch">获取资料</button></div><div id="results" class="stack"></div><div class="between"><span class="sub" id="bState"></span><button class="primary" id="applyBatch" disabled>导入所选</button></div></div>',
   );
+  addScriptHelp(id('batchText'));
   let controller = new AbortController();
   popupCleanup = () => controller.abort();
   bindTranslation(controller.signal);
@@ -923,7 +902,7 @@ function batchDialog(dest = 'played') {
           x = draftOf(p, i),
           warn = p.warning ? ' · 仅基本资料' : '';
         if (signal.aborted) return;
-        if (withArt && p.images.length && (links||p.images[0].data))
+        if (withArt && p.images.length && (links||p.images[0].data||installed()))
           try {
             x.image = await fetchArt(p, 0, signal);
           } catch {
@@ -967,4 +946,55 @@ function batchDialog(dest = 'played') {
       fail(e);
     }
   };
+}
+function lacksCover(r){
+  return !r.demo&&!r.image&&!(r.design>5)&&/^[1-9]\d{0,9}$/.test(r.booth);
+}
+function missingCovers(){return unique(libraryRows().filter(lacksCover).map(r=>r.booth))}
+async function restoreCovers(){
+  const numbers=missingCovers();
+  if(!numbers.length)return toast('没有缺封面且带 BOOTH 编号的模组');
+  modal('补齐 BOOTH 封面','<div class="stack"><p class="sub" id="coverInfo">只补缺图，保留手动选择的封面、标题、分组与评价。</p><progress id="restoreProgress" style="width:100%" value="0" max="'+numbers.length+'"></progress><p id="restoreNote" role="status"></p><div id="failedCovers" class="sub"></div><div class="formEnd"><button id="stopCovers">停止</button></div></div>');
+  const c=new AbortController(),stop=id('stopCovers'),bar=id('restoreProgress'),note=id('restoreNote'),failed=id('failedCovers');
+  popupCleanup=()=>c.abort();
+  stop.onclick=closeModal;
+  if(!installed()||document.documentElement.dataset.boothCovers!=='1'){
+    bar.hidden=true;note.textContent='待补 '+numbers.length+' 个商品，请安装或更新读取脚本。';
+    addScriptHelp(note,true);stop.textContent='关闭';return;
+  }
+  let saved=0,done=0,errors=[],pending=[],halt='';
+  async function flush(){
+    if(!pending.length)return;
+    const added=new Map(pending);
+    const changed=libraryRows().filter(x=>lacksCover(x)&&added.has(x.booth)).map(x=>({...x,image:added.get(x.booth),updated:Date.now()}));
+    if(changed.length)await save(mergeLocal(changed));
+    saved+=changed.length;pending=[];
+  }
+  stop.onclick=()=>{stop.disabled=true;c.abort()};
+  try{
+    for(const n of numbers){
+      if(c.signal.aborted)break;
+      note.textContent='正在补齐 '+(done+1)+' / '+numbers.length+' · BOOTH #'+n;
+      try{
+        const file=await localReader('/item/'+n+'/image/0',c.signal);
+        if(c.signal.aborted)break;
+        const image=await imageData(file);
+        if(c.signal.aborted)break;
+        pending.push([n,image]);
+      }catch(e){
+        if(c.signal.aborted)break;
+        errors.push('#'+n+' '+e.message);
+        if(/HTTP (429|403|401)|再次点击获取|请重新点/.test(e.message))halt='已暂停，请稍后再试。';
+      }
+      bar.value=++done;
+      if(pending.length>=6)await flush();
+      if(halt)break;
+      if(done<numbers.length)await new Promise(r=>setTimeout(r,850));
+    }
+    if(note.isConnected)await flush();
+  }catch(e){halt=e.message}
+  if(!note.isConnected)return;
+  note.textContent=(halt||(c.signal.aborted?'已停止。':'完成。'))+'已补齐 '+saved+' 篇，剩余 '+missingCovers().length+' 个商品。';
+  failed.textContent=errors.slice(0,8).join('　');
+  stop.disabled=false;stop.textContent='完成';stop.onclick=closeModal;
 }

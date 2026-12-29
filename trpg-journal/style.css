@@ -1061,10 +1061,6 @@ summary{color:var(--soft);font-weight:600}
 #entry .field:has(#ftitle) input{font-size:18px;font-weight:600}
 #poolCount{white-space:nowrap}
 .poolList{overflow:auto;max-height:29vh}
-.poolRow{display:grid;grid-template-columns:minmax(0,1fr) 22% 24%;gap:7px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}
-.poolRow small{display:block;overflow-wrap:anywhere}
-.poolRow input.invalid{border-color:#df8a51!important}
-#poolTotal{font-weight:600;color:var(--p)}
 .sampleBtn canvas{display:block;width:100%;border-radius:5px}
 .samples{gap:5px}
 .sampleBtn{padding:4px}
@@ -1140,7 +1136,6 @@ summary{color:var(--soft);font-weight:600}
   #demoBar{flex-wrap:wrap}
   .shopUrl{gap:5px}.shopUrl button{padding-inline:7px}
   .productRow select,.bulkDest select{max-width:104px}
-  .poolRow{grid-template-columns:1fr 1fr}.poolRow .check{grid-column:1/-1}
   #poolCount+.row{gap:4px;flex-wrap:wrap}
   #batchBar{gap:4px;padding:6px}
   #batchBar button{padding-inline:5px}
@@ -1176,12 +1171,6 @@ summary{color:var(--soft);font-weight:600}
 .versionPicker>span{flex:none}
 .versionPicker select{min-width:0;flex:1;width:0;height:37px;padding:0 9px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;text-overflow:ellipsis}
 .versionPicker select.pending{color:var(--p);background:var(--light);border-color:color-mix(in srgb,var(--p) 40%,var(--line))}
-.poolRow .check>span{min-width:0;overflow-wrap:anywhere}
-.poolRow .check{min-width:0}
-.poolRow input.invalid{border-color:#df8a51!important}
-.poolFoot{align-items:baseline;flex-wrap:wrap}
-.poolFoot #poolMsg{flex:1 1 190px}
-.poolFoot #savePrices{margin-left:auto}
 .poolList{max-height:34dvh}
 @media(max-width:380px){#poolCount+.row{gap:4px}#poolCount+.row button{padding:0 1px;font-size:12px}}
 
@@ -1220,3 +1209,23 @@ summary{color:var(--soft);font-weight:600}
 #shopFiles{max-width:100%;font-size:13px}
 #visitShop{margin-right:4px}
 #shopClipboard{font-size:16px}
+/* Cover preview, list export and paired devices */
+#menu{max-height:min(68dvh,420px);overflow-y:auto;z-index:12}
+#menu button{justify-content:flex-start}
+#upload canvas,#upload img,canvas.detailCover{display:block;width:100%;max-height:260px;object-fit:contain}
+#upload canvas{border-radius:9px}
+#restoreProgress{accent-color:var(--p)}
+.listItem{display:flex;align-items:center;width:100%;padding:10px 3px;gap:10px;border-bottom:1px solid var(--line)}
+.listItem span{min-width:0;overflow-wrap:anywhere}
+.listItem small{display:block;color:var(--muted);font-size:12px;line-height:1.5;margin-top:3px}
+#pairOutput,#pairInput{font:13px/1.55 ui-monospace,monospace;overflow-wrap:anywhere;resize:vertical}
+#pairOther,#pairOwn{display:grid;gap:8px}
+#pairDigits{font-size:20px;letter-spacing:.06em}
+#pairState:empty{display:none}
+#syncReview{padding:14px;border:1px solid var(--line);border-radius:14px}
+#syncReview .poolList{max-height:30dvh}
+#syncFile .row,.scriptHelp{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.scriptHelp>span{flex-basis:100%}
+#failedCovers{overflow-wrap:anywhere;line-height:1.6}
+#syncFile .row button{flex:1;padding-inline:8px}
+#pairSteps[hidden],#pairOwn[hidden],#pairOther[hidden],#pairedActions[hidden],#syncReview[hidden]{display:none}

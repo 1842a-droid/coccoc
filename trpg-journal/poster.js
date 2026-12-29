@@ -323,23 +323,22 @@ async function planPoster(rows, p, name, alive) {
         );
       y += 110;
     } else y += 65;
-    const hasImg = r.image && p.cover !== 'none';
+    const hasImg = !!r.image && p.cover !== 'none';
     let titleLeft = left,
       titleWidth = content,
       minY = y;
-    if (!hasImg && side && p.cover !== 'none') {
+    if (!hasImg && p.cover !== 'none') {
       const X = left,
         Y = y;
-      op(Y, 190, (c) => {
+      const width=side?342:content,height=Math.round(width*494/900);
+      op(Y, height, (c) => {
         let mini = document.createElement('canvas');
         mini.width = 900;
         mini.height = 494;
         drawType(mini, r, p.titleFont, index);
-        c.drawImage(mini, X, Y, 342, 188);
+        c.drawImage(mini, X, Y, width, height);
       });
-      titleLeft += 370;
-      titleWidth -= 370;
-      minY = y + 204;
+      if(side){titleLeft+=370;titleWidth-=370;minY=y+height+16}else y+=height+37;
     }
     if (hasImg) {
       let img = await picture(r.image);
@@ -692,7 +691,7 @@ function studio(one) {
           '</select>',
       ) +
       field(
-        '上传的封面',
+        '模组封面',
         '<select id="crop">' +
           opts(
             [

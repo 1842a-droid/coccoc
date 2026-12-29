@@ -293,7 +293,6 @@ function readShopPage(slug,source){
     return {list,excluded};
 }
 function shopDialog(url = '', dest = 'want', pickup=null) {
-  const script=installed()&&document.documentElement.dataset.boothShop==='1';
   modal(
     '按店铺导入',
     '<div class="stack">' +
@@ -315,7 +314,7 @@ function shopDialog(url = '', dest = 'want', pickup=null) {
       '<div id="catalog" hidden class="stack"><div class="between"><b id="storeName"></b><div class="row"><button class="link" id="likely">仅选模组</button><button class="link" id="every">全选</button><button class="link" id="none">清空</button></div></div>' +
       '<div class="between bulkDest"><span>统一设置已勾选项</span><select id="shopDest" aria-label="统一设置已勾选项">' +
       opts(folderOptions(),dest) +
-      '</select><button class="link" id="setTargets">应用</button></div>' +
+      '</select></div>' +
       '<div class="checklist" id="products"></div>' +
       translationField()+check('enrich','逐个补全简介和封面（较慢，每次最多 120 个）',false)+
       '<p class="sub">保存名称、作者、价格和编号。之后可在编辑页补全资料。</p>' +
@@ -382,14 +381,17 @@ function shopDialog(url = '', dest = 'want', pickup=null) {
   };
   for (const k of ['likely', 'every', 'none'])
     id(k).onclick = () => {
-      for (const i of items)
-        i.box.checked = k === 'every' || (k === 'likely' && likelyScenario(i.p));
+      for(const i of items){
+        const pick=k==='every'||(k==='likely'&&likelyScenario(i.p));
+        if(pick&&!i.box.checked)i.target.value=destField.value;
+        i.box.checked=pick;
+      }
       count();
     };
-  id('setTargets').onclick = () => {
+  destField.onchange = () => {
     for (const i of items) if (i.box.checked) i.target.value = destField.value;
     count();
-    toast('已更新勾选项的加入位置');
+
   };
   function append(p) {
     const row = document.createElement('div');
@@ -400,7 +402,7 @@ function shopDialog(url = '', dest = 'want', pickup=null) {
     box.type = 'checkbox';
     box.checked = likelyScenario(p);
     box.disabled = working;
-    box.onchange = count;
+    box.onchange = ()=>{if(box.checked)target.value=destField.value;count()};
     const info = document.createElement('span');
     info.innerHTML =
       esc(p.title) +
@@ -446,7 +448,8 @@ function shopDialog(url = '', dest = 'want', pickup=null) {
     beginShop(parseShop(url));
     includeShop(pickup);
     id('autoStory').checked=enrich.checked=false;
-    msg.textContent='书签带回当前页，共 '+items.length+' 件可选，跳过 '+duplicates+' 个重复编号。';
+    msg.textContent='书签带回 '+(pickup.pages||1)+' 页，'+items.length+' 件可选，跳过 '+duplicates+' 个重复编号。'+(pickup.complete?'':'可用脚本从首页补读全店，已有编号会跳过。');
+    if(!pickup.complete)button.textContent='补读全店';
   }
   function readCopy(raw){
     if(raw.length>32*1024*1024)throw Error('请分开导入，每个页面最多 32 MB。');
@@ -488,7 +491,9 @@ function shopDialog(url = '', dest = 'want', pickup=null) {
       if(errors.length)msg.textContent=(items.length?items.length+' 件可选。':'')+errors.length+' 个文件未导入。'+errors[0];
     }finally{el.value='';if(!signal.aborted)lock(false)}
   };
+  addScriptHelp(id('shopMsg'));
   button.onclick = async () => {
+    if(!installed()||document.documentElement.dataset.boothShop!=='1')return msg.textContent=readerTip();
     const v = parseShop(urlField.value);
     if (!v) {
       msg.textContent = '请复制作者的店铺首页网址，例如 https://example.booth.pm/ 。';
@@ -508,7 +513,7 @@ function shopDialog(url = '', dest = 'want', pickup=null) {
         if (i) await delay(800);
         if(current.signal.aborted)throw Error('已停止读取。');
         msg.textContent = '正在读取第 ' + next + ' 页… 已找到 ' + items.length + ' 件新商品';
-        const data = await (script?localReader:relayReader)('/shop/' + slug + '/' + next, current.signal);
+        const data = await localReader('/shop/' + slug + '/' + next, current.signal);
         if(current.signal.aborted)throw Error('已停止读取。');
         if (!Array.isArray(data?.list)) throw Error('未能识别店铺目录。');
         includeShop(data);
@@ -553,6 +558,7 @@ function shopDialog(url = '', dest = 'want', pickup=null) {
     if(issue)return toast(issue);
     if(mode==='local')prepareNative().catch(()=>{});
     const full = !!enrich?.checked || !!mode;
+    if(full&&!installed())return toast('逐个补全需要读取脚本，可先取消勾选。');
     if (full && selection.length > 120) {
       toast('一次最多补全 120 个。可取消补全，一次加入全部。');
       return;

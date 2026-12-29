@@ -1,8 +1,13 @@
 // ==UserScript==
 // @name         幕间手记 · 简介翻译
 // @namespace    https://1842a-droid.github.io/coccoc/
-// @version      1.1.0
-// @description  在手记翻译设置中使用彩云、DeepSeek、Ollama 或本机兼容接口。按需翻译日文简介。
+// @version      1.2.0
+// @updateURL    https://1842a-droid.github.io/coccoc/trpg-journal/story-translator.user.js
+// @downloadURL  https://1842a-droid.github.io/coccoc/trpg-journal/story-translator.user.js
+// @connect      openapi.youdao.com
+// @connect      fanyi-api.baidu.com
+// @connect      mt.cn-hangzhou.aliyuncs.com
+// @description  在手记翻译设置中使用有道、百度、阿里云、彩云、DeepSeek、Ollama 或本机兼容接口。按需翻译日文简介。
 // @match        https://1842a-droid.github.io/coccoc/trpg-journal/*
 // @noframes
 // @connect      127.0.0.1
@@ -12,8 +17,6 @@
 // @grant        GM_setValue
 // @grant        GM_xmlhttpRequest
 // @grant        GM.xmlHttpRequest
-// @grant        GM_registerMenuCommand
-// @grant        GM.registerMenuCommand
 // @run-at       document-end
 // ==/UserScript==
 (() => {
@@ -26,8 +29,11 @@
     typeof GM !== 'undefined' && GM.xmlHttpRequest?.bind(GM);
   if (!request) return;
 
-  const menu = typeof GM_registerMenuCommand === 'function' ? GM_registerMenuCommand :
-    typeof GM !== 'undefined' && GM.registerMenuCommand?.bind(GM);
+  const forms={
+    youdao:'https://openapi.youdao.com/api',
+    baidu:'https://fanyi-api.baidu.com/api/trans/vip/translate',
+    aliyun:'https://mt.cn-hangzhou.aliyuncs.com/'
+  };
   const local = 'http://127.0.0.1:11434/api/';
   const deepseek = 'https://api.deepseek.com/chat/completions';
   const caiyun = 'https://api.interpreter.caiyunai.com/v1/translator';
@@ -53,20 +59,6 @@
   function writeKey(mode,key,remember) {
     if(canStore)GM_setValue('token:'+mode,remember?key:'');
     updateToken(mode,key,remember&&canStore);
-  }
-  function setToken(key) {
-    writeKey('deepseek',key.trim(),false);
-    document.dispatchEvent(new CustomEvent('interlude:translator-state'));
-  }
-  if(menu){
-    menu('DeepSeek · 设置本页 API 密钥',()=>{
-      const key=window.prompt('仅当前页使用。此操作会替换先前保存的 DeepSeek 密钥，留空清除。');
-      if(key!==null)setToken(key);
-    });
-    menu('清除本页及脚本中保存的翻译密钥',()=>{
-      for(const mode of ['deepseek','caiyun'])writeKey(mode,'',false);
-      grant=null;
-    });
   }
   root.dataset.storyRemember=canStore?'1':'0';
   loadKeys();
@@ -95,8 +87,8 @@
     const setup=dialog.id==='translatorPrefs';
     const field=dialog.querySelector(setup?'#translatorChoice':'#translation');
     const mode=field?.value;
-    const custom=/^custom[1-4]$/.test(mode);
-    if(!custom&&!['caiyun','ollama','deepseek'].includes(mode))return;
+    const custom=mode==='custom1';
+    if(!custom&&!Object.hasOwn(forms,mode)&&!['caiyun','ollama','deepseek'].includes(mode))return;
     if(setup&&e.type!=='click')return;
     if(setup&&(mode==='caiyun'||mode==='deepseek')){
       if(button.id==='forgetTranslator'){
@@ -141,7 +133,7 @@
     }));
   }
 
-  function call(key, url, body, time, token='') {
+  function call(key, url, body, time, token='', signedHeaders=null) {
     return new Promise((resolve,reject) => {
       let handle, done = false;
       const finish = (error, result) => {
@@ -155,17 +147,17 @@
       const stop = () => { finish('翻译已中止或超时。'); try { handle?.abort?.() } catch {} };
       const timer = setTimeout(stop,time);
       pending.set(key,stop);
-      const cloud=url===deepseek||url===caiyun;
-      const name=url===caiyun?'彩云':url===deepseek?'DeepSeek':'本机服务';
+      const cloud=!!signedHeaders||url===deepseek||url===caiyun;
+      const name=signedHeaders?'翻译服务':url===caiyun?'彩云':url===deepseek?'DeepSeek':'本机服务';
       const offline=()=>finish('无法连接'+name+'，请检查服务状态和脚本权限。');
       try {
         handle=request({
           url, method:body ? 'POST' : 'GET', anonymous:true, redirect:'error', timeout:time,
-          headers:{
+          headers:signedHeaders?{'Content-Type':'application/x-www-form-urlencoded',...signedHeaders}:{
             ...(body ? {'Content-Type':'application/json'} : {}),
             ...(url===caiyun?{'X-Authorization':'token '+token}:url===deepseek?{Authorization:'Bearer '+token}:{})
           },
-          ...(body ? {data:JSON.stringify(body)} : {}),
+          ...(body ? {data:signedHeaders?body:JSON.stringify(body)} : {}),
           onerror:offline, ontimeout:stop, onabort:offline,
           onload(r) {
             if (done) return;
@@ -195,6 +187,21 @@
     if (pending.size) throw Error('上一个翻译请求尚未结束。');
     a.remaining--;
     if(!a.remaining)grant=null;
+    if(Object.hasOwn(forms,mode)){
+      const body=data.signed?.body,headers={};
+      if(typeof body!=='string'||!body||body.length>26000||/[\r\n]/.test(body))throw Error('翻译请求无效。');
+      const form=new URLSearchParams(body);
+      if(mode==='aliyun'){
+        if(!form.has('SourceText')||form.get('SourceLanguage')!=='ja'||form.get('TargetLanguage')!=='zh')throw Error('翻译参数无效。');
+        for(const k of ['Authorization','x-acs-date','x-acs-version','x-acs-action','x-acs-content-sha256','x-acs-signature-nonce']){
+          const value=data.signed?.headers?.[k];
+          if(typeof value!=='string'||!value||value.length>1024||/[^\x20-\x7e]/.test(value))throw Error('阿里云签名无效。');
+          headers[k]=value;
+        }
+        if(headers['x-acs-action']!=='TranslateGeneral'||headers['x-acs-version']!=='2018-10-12'||!headers.Authorization.startsWith('ACS3-HMAC-SHA256 '))throw Error('翻译操作无效。');
+      }else if(!form.has('q')||!form.has('sign'))throw Error('翻译参数无效。');
+      return call(key,forms[mode],body,45000,'',headers);
+    }
     if(mode==='ollama'&&(list||!names.has(a.model))){
       names.clear();
       const tags=await call(key,local+'tags',null,12000);
@@ -243,6 +250,7 @@
     if (data.abort) return pending.get(data.key)?.();
     run(data).then(value=>send(data.key,value),err=>send(data.key,null,err.message));
   });
+  root.dataset.storySigned = '1';
   root.dataset.storyBridge = '2';
   root.dataset.storyTranslator = '1';
   document.dispatchEvent(new CustomEvent('interlude:translator-state'));

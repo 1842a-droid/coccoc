@@ -105,7 +105,7 @@ function bridgeCall(mode,text,signal,list=false,options={}){
     },list?16000:mode==='ollama'||mode.startsWith('custom')?200000:126000);
     document.addEventListener('interlude:translation-result',receive);
     signal.addEventListener('abort',abort,{once:true});
-    dispatch({mode,text,list,prompt:options.prompt,model:options.model});
+    dispatch({mode,text,list,prompt:options.prompt,model:options.model,signed:options.signed});
   });
 }
 function storyChunks(text,max){
@@ -134,6 +134,7 @@ async function translatePiece(part,mode,signal,config=translatorConfig(mode)){
       throw Error(nativeError(e));
     }
   }
+  if(dictionaryAPI(mode))return dictionaryTranslate(mode,part,signal,config);
   if(mode!=='web')return translateAPI(part,mode,signal,config);
   const url=new URL('https://api.mymemory.translated.net/get');
   url.search=new URLSearchParams({q:part,langpair:'ja|zh-CN'});
@@ -155,12 +156,14 @@ async function translateDraft(x,mode,signal,report=()=>{}){
   try{
     const config=translatorConfig(mode),problem=missingEngine(mode,config);
     if(problem)throw Error(problem);
-    const chunks=storyChunks(x.story,{web:480,local:2400,ollama:4800,caiyun:3600,deepseek:14000}[mode]||9000);
+    const chunks=storyChunks(x.story,{web:480,local:2400,youdao:4200,baidu:4500,aliyun:6000,ollama:4800,caiyun:3600,deepseek:14000}[mode]||9000);
     const output=[];
     for(const [index,part] of chunks.entries()){
       if(signal.aborted)return false;
       if(!part.trim()){output.push(part);continue}
       report(translatorLabel(mode)+'翻译中'+(chunks.length>1?' · '+(index+1)+' / '+chunks.length:'')+'…');
+      if(index&&dictionaryAPI(mode))await new Promise(r=>setTimeout(r,1050));
+      if(signal.aborted)return false;
       const result=await translatePiece(part.trim(),mode,signal,config);
       if(typeof result!=='string'||!result.trim())throw Error('翻译服务没有返回译文。');
       output.push(part.match(/^\s*/)[0]+result.trim()+part.match(/\s*$/)[0]);

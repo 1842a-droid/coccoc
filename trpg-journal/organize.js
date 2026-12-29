@@ -268,7 +268,7 @@ function refreshSelection(rows){
   <button id="allHere">${every?'取消本页':'全选本页'}</button>
   ${n?'<button id="uncheck">清空</button>':''}
   ${n&&!examples&&!onlineView?'<button id="filePicks">分组</button><button id="tagPicks">标签</button>':''}
-  ${n?'<button id="picPicks">导出图片</button><button id="carPicks">拼车</button>':''}
+  ${n?'<button id="picPicks">导出图片</button><button id="carPicks">导出清单</button>':''}
   ${n&&!examples&&!onlineView?'<button class="red" id="trashPicks">删除</button>':''}
   <button id="donePick" class="link">完成</button>`;
   id('donePick').onclick=resetSelection;

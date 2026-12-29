@@ -174,178 +174,41 @@ function versionPicker(row,holder,amount,changed=()=>{}){
   };
   sync();
 }
-function poolReport(rows,rate,count,fields) {
-  const valid=Number.isFinite(rate)&&rate>0&&Number.isSafeInteger(count)&&count>0;
-  let unknown=0, sum=0;
-  const lines=rows.map((r,i)=>{
-    const pending=versionPending(r), option=selectedVariant(r);
-    const price=pending?null:yen(r.price);
-    if(price===null) unknown++;
-    else sum+=price;
-    const parts=[fields.title?r.title:'',fields.creator?'作者 '+(r.creator||'未填'):'',
-      fields.variant&&option?.name?'版本 '+option.name:'',
-      fields.price?(pending?'待选版本':price===null?(r.price||'待补价'):price+' 日元'):'',
-      fields.booth?'BOOTH '+(r.booth||'未填'):'',fields.spll?'SPLL:'+(r.spll||'未填'):'',
-      fields.url&&r.booth?'https://booth.pm/ja/items/'+r.booth:''];
-    return parts.filter(Boolean).join(' ｜ ');
-  });
-  const total=sum*rate/100;
-  const caption=!rows.length?'请选择模组':unknown?unknown+' 项价格待确认，暂不计算总价':
-    '共 '+sum+' 日元'+(valid?' ≈ '+total.toFixed(2)+' 元　'+count+' 人均摊 · 每人约 '+(total/count).toFixed(2)+' 元':' · 请填写汇率和人数');
-  if(fields.total&&rows.length&&valid&&!unknown)lines.push('合计 '+sum+' 日元 ≈ '+total.toFixed(2)+' 元（100 日元 = '+rate+' 元），'+count+' 人均摊，每人约 '+(total/count).toFixed(2)+' 元');
-  return {caption,text:lines.filter(Boolean).join('\n'),unknown};
+function poolReport(rows,fields) {
+  return rows.map(r=>{
+    const option=selectedVariant(r),price=yen(r.price);
+    return [fields.title&&r.title,fields.creator&&r.creator&&'作者 '+r.creator,
+      fields.variant&&option?.name&&'版本 '+option.name,
+      fields.price&&(versionPending(r)?rangeLabel(r.variants):price===null?r.price:price+' 日元'),
+      fields.booth&&r.booth&&'BOOTH '+r.booth,fields.spll&&r.spll&&'SPLL '+r.spll,
+      fields.url&&r.booth&&'https://booth.pm/zh-cn/items/'+r.booth].filter(Boolean).join(' ｜ ');
+  }).filter(Boolean).join('\n');
 }
 function poolDialog(rows){
   if(!rows.length)return toast('请先添加或选择模组');
-  const keys=[['title','名称'],['creator','作者'],['variant','版本'],['price','价格'],['booth','BOOTH 号'],['spll','SPLL 号'],['url','商品链接'],['total','合计与人均']];
-  let previous={};
-  try{previous=JSON.parse(localStorage.getItem('interlude:pool')||'{}')||{}}catch{}
-  const items=rows.map(r=>{
-    const x={...r,price:String(r.price??''),spll:r.spll||''};
-    restoreVersions(x,r);
-    return x;
-  });
-  modal('拼车',`<div class="stack">
-    <div class="between"><b id="poolCount"></b><div class="row">
-      <button id="markAll" class="link">全选</button><button id="clearAll" class="link">清空</button>
-      <button id="readPrices" class="link">读取版本与价格</button></div></div>
-    <div class="poolList">${items.map((r,i)=>`<div class="poolRow">
-      <label class="check"><input class="include" type="checkbox" data-booth="${esc(r.booth)}" checked><span>${esc(r.title)}<small>${esc([r.creator,r.booth?'#'+r.booth:''].filter(Boolean).join(' · '))}</small></span></label>
-      ${input('jp'+i,r.price,'日元价格','inputmode="numeric" aria-label="日元价格" autocomplete="off"')}
-      ${input('sp'+i,r.spll,'SPLL 号','aria-label="SPLL 号"')}<div class="versionPicker" id="versions${i}" hidden></div></div>`).join('')}</div>
-    <div class="between poolFoot"><span id="poolMsg" class="sub" role="status">多版本请先选一项，也可手动填价。</span>
-    ${onlineView||examples?'':'<button class="link" id="savePrices">保存价格与编号</button>'}</div>
-    <div class="two">${field('100 日元折合人民币（元）',input('rate',previous.rate,'填写实际汇率','inputmode="decimal"'))}
-    ${field('均摊人数（含自己）',input('riders',previous.count||2,'','type="number" min="1" step="1"'))}</div>
-    <div class="note" id="poolTotal" role="status"></div>
-    <div class="chips">${keys.map(([k,t])=>check('inc'+k,t,previous.fields?.[k]??(k!=='url'))).join('')}</div>
-    <textarea id="output" rows="5" readonly aria-label="拼车清单"></textarea>
-    <div class="formEnd"><button class="primary" id="copy">复制清单</button></div></div>`);
-  const checks=$$('.include'),info=id('poolMsg'),copy=id('copy'),output=id('output');
-  const controller=new AbortController();
-  popupCleanup=()=>controller.abort();
+  const keys=[['title','名称'],['creator','作者'],['variant','版本'],['price','价格'],['booth','BOOTH 号'],['spll','SPLL 号'],['url','BOOTH 链接']];
+  let fields={};
+  try{fields=JSON.parse(localStorage.getItem('interlude:pool')||'{}')?.fields||{}}catch{}
+  modal('导出清单','<div class="stack"><div class="between"><b id="poolCount"></b><div class="row"><button id="markAll" class="link">全选</button><button id="clearAll" class="link">清空</button></div></div>'+
+    '<div class="poolList">'+rows.map(r=>'<label class="check listItem"><input class="include" type="checkbox" checked><span>'+esc(r.title)+'<small>'+esc([r.creator,r.booth?'#'+r.booth:''].filter(Boolean).join(' · '))+'</small></span></label>').join('')+'</div>'+
+    '<div class="chips">'+keys.map(([k,t])=>check('inc'+k,t,fields[k]??(k!=='url'))).join('')+'</div>'+
+    '<textarea id="output" rows="6" readonly aria-label="清单预览" placeholder="请选择模组和需要导出的内容"></textarea>'+
+    '<div class="formEnd"><button id="saveList">下载 TXT</button><button class="primary" id="copy">复制清单</button></div></div>');
+  const checks=$('.include'),output=id('output');
   function update(){
-    for(let [i,r] of items.entries()){
-      if(!versionPending(r))r.price=id('jp'+i).value.trim();
-      r.spll=id('sp'+i).value.trim().replace(/^splle?\s*[:：#]?\s*/i,'');
-      id('jp'+i).classList.toggle('invalid',checks[i].checked&&(versionPending(r)||yen(r.price)===null));
-    }
-    const chosen=items.filter((r,i)=>checks[i].checked);
-    const fields=Object.fromEntries(keys.map(([k])=>[k,id('inc'+k).checked]));
-    const rate=Number(id('rate').value.trim()),count=Number(id('riders').value);
-    const result=poolReport(chosen,rate,count,fields);
+    fields=Object.fromEntries(keys.map(([k])=>[k,id('inc'+k).checked]));
+    const chosen=rows.filter((_,i)=>checks[i].checked);
     id('poolCount').textContent='已选 '+chosen.length+' / '+rows.length;
-    id('poolTotal').textContent=result.caption;
-    output.value=result.text;
-    copy.disabled=!result.text;
-    try{localStorage.setItem('interlude:pool',JSON.stringify({rate:rate>0?rate:'',count,fields}))}catch{}
+    output.value=poolReport(chosen,fields);
+    id('saveList').disabled=id('copy').disabled=!output.value;
+    try{localStorage.setItem('interlude:pool',JSON.stringify({fields}))}catch{}
   }
-  for(const el of $$('#body input')) el.oninput=update;
-  function showOptions(i){
-    versionPicker(items[i],id('versions'+i),id('jp'+i),update);
-  }
-  items.forEach((x,i)=>showOptions(i));
-  const readPrices=id('readPrices');
-  const filePrices=document.createElement('button');
-  filePrices.type='button';
-  filePrices.className='link';
-  filePrices.textContent='从文件更新';
-  readPrices.after(filePrices);
-  {
-    const files=document.createElement('input');
-    files.type='file';files.hidden=true;files.multiple=true;
-    files.accept='.html,.htm,.mht,.mhtml,.json';
-    filePrices.after(files);
-    filePrices.onclick=()=>{
-      if(!items.some((x,i)=>checks[i].checked&&x.booth))return toast('请勾选带 BOOTH 号的模组');
-      files.click();
-    };
-    files.onchange=async()=>{
-      const selection=Array.from(files.files);
-      if(!selection.length)return;
-      files.value='';
-      let count=0;
-      filePrices.disabled=readPrices.disabled=true;
-      try{
-        for(const file of selection){
-          if(controller.signal.aborted)return;
-          let p;
-          try{p=await readItemFile(file)}catch{continue}
-          if(controller.signal.aborted)return;
-          items.forEach((row,i)=>{
-            if(!checks[i].checked||row.booth!==p.id||(!p.variants.length&&!p.price&&!p.spll))return;
-            refreshVersions(row,p);
-            if(!row.spll&&p.spll)id('sp'+i).value=p.spll;
-            showOptions(i);
-            count++;
-          });
-        }
-        info.textContent=count?'已匹配 '+count+' 条，请核对版本与价格。':'请选择与勾选编号相符的商品网页或 JSON。';
-        update();
-      }finally{filePrices.disabled=readPrices.disabled=false}
-    };
-  }
-  id('markAll').onclick=()=>{checks.forEach(b=>b.checked=true);update()};
-  id('clearAll').onclick=()=>{checks.forEach(b=>b.checked=false);update()};
-  if(id('savePrices'))id('savePrices').onclick=async()=>{
-    const changed=items.filter((x,i)=>checks[i].checked&&(x.price!==rows[i].price||x.spll!==rows[i].spll||
-      x.variantKey!==(rows[i].variantKey||'')||JSON.stringify(x.variants)!==JSON.stringify(rows[i].variants||[])));
-    if(!changed.length)return toast('已选模组没有改动');
-    try{
-      await save(mergeLocal(changed.map(x=>({...x,updated:Date.now()}))));
-      rows=items.map((x,i)=>changed.includes(x)?{...x}:rows[i]);
-      toast('已更新 '+changed.length+' 个模组');
-    }catch(e){fail(e)}
-  };
-  readPrices.onclick=async e=>{
-    const groups=new Map();
-    items.forEach((x,i)=>{
-      if(!checks[i].checked||!x.booth)return;
-      if(!groups.has(x.booth))groups.set(x.booth,[]);
-      groups.get(x.booth).push(i);
-    });
-    if(!groups.size)return toast('请勾选带 BOOTH 号的模组');
-    const button=e.currentTarget,saveBtn=id('savePrices'),signal=controller.signal;
-    const controls=[button,filePrices,copy,saveBtn,id('markAll'),id('clearAll'),...checks].filter(Boolean);
-    let done=0, withOptions=0, failed=0, reason='';
-    controls.forEach(el=>el.disabled=true);
-    try{
-      for(const [no,indices] of groups){
-        if(signal.aborted)return;
-        info.textContent='正在读取 '+(++done)+' / '+groups.size+' · #'+no;
-        try{
-          const product=await fetchItem(no,signal);
-          if(signal.aborted)return;
-          for(const i of indices){
-            const x=items[i];
-            refreshVersions(x,product);
-            if(!x.spll&&product.spll)id('sp'+i).value=product.spll;
-            showOptions(i);
-          }
-          if(product.variants.length)withOptions++;
-          update();
-          copy.disabled=true;
-        }catch(err){
-          if(signal.aborted)return;
-          failed++;
-          reason=err.message;
-        }
-        if(done<groups.size)await new Promise(resolve=>setTimeout(resolve,750));
-      }
-      const plain=done-failed-withOptions;
-      info.textContent=[
-        withOptions?'已读取 '+withOptions+' 件商品的版本':'',
-        plain?plain+' 件未提供可识别的版本，可手动填价':'',
-        failed?failed+' 件读取失败。'+reason:'',
-        saveBtn&&failed<done?'核对后可保存。':''
-      ].filter(Boolean).join(' · ');
-    }finally{
-      if(!signal.aborted){controls.forEach(el=>el.disabled=false);update()}
-    }
-  };
-  copy.onclick=async()=>{
-    try{await navigator.clipboard.writeText(output.value);toast('已复制拼车清单')}
-    catch{output.focus();output.select();toast(document.execCommand('copy')?'已复制拼车清单':'已选中清单，请手动复制')}
+  for(const box of [...checks,...keys.map(([k])=>id('inc'+k))])box.onchange=update;
+  for(const k of ['markAll','clearAll'])id(k).onclick=()=>{for(const b of checks)b.checked=k==='markAll';update()};
+  id('saveList').onclick=()=>download(new Blob(['\uFEFF',output.value],{type:'text/plain;charset=utf-8'}),'模组清单-'+today()+'.txt');
+  id('copy').onclick=async()=>{
+    try{await navigator.clipboard.writeText(output.value);toast('已复制清单')}
+    catch{output.focus();output.select();toast(document.execCommand('copy')?'已复制清单':'请手动复制，或下载 TXT')}
   };
   update();
 }
