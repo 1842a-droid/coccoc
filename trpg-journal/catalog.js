@@ -292,7 +292,7 @@ function readShopPage(slug,source){
     if(!seen.size)throw Error('未识别到带编号的商品。请全选网页后复制，或导入保存的 HTML / MHTML 文件。');
     return {list,excluded};
 }
-function shopDialog(url = '', dest = 'want') {
+function shopDialog(url = '', dest = 'want', pickup=null) {
   const script=installed()&&document.documentElement.dataset.boothShop==='1';
   modal(
     '按店铺导入',
@@ -311,7 +311,7 @@ function shopDialog(url = '', dest = 'want') {
       '<div class="stack"><p class="sub"><a class="linkout" target="_blank" rel="noopener noreferrer" id="visitShop" hidden>打开店铺 ↗</a> 等商品显示后全选网页并复制，粘贴到下面。也可以选择保存的店铺网页，支持分多页追加。</p>'+
       '<textarea id="shopClipboard" rows="2" aria-label="粘贴店铺页面" placeholder="在这里粘贴复制的店铺页面内容"></textarea>'+
       '<input id="shopFiles" type="file" accept=".html,.htm,.mht,.mhtml" multiple aria-label="选择保存的店铺网页">'+
-      '<small class="sub">本机提取商品清单。复制时若丢失链接，请改用网页文件。确认勾选后才会保存。</small></div></details>'+
+      '<small class="sub">本机提取商品清单。复制时若丢失链接，请改用网页文件或<a href="./bookmark.html" class="linkout" target="_blank" rel="noopener noreferrer">带回手记书签 ↗</a>。</small></div></details>'+
       '<div id="catalog" hidden class="stack"><div class="between"><b id="storeName"></b><div class="row"><button class="link" id="likely">仅选模组</button><button class="link" id="every">全选</button><button class="link" id="none">清空</button></div></div>' +
       '<div class="between bulkDest"><span>统一设置已勾选项</span><select id="shopDest" aria-label="统一设置已勾选项">' +
       opts(folderOptions(),dest) +
@@ -441,6 +441,12 @@ function shopDialog(url = '', dest = 'want') {
       catalog.hidden=false;
     }
     count();
+  }
+  if(pickup){
+    beginShop(parseShop(url));
+    includeShop(pickup);
+    id('autoStory').checked=enrich.checked=false;
+    msg.textContent='书签带回当前页，共 '+items.length+' 件可选，跳过 '+duplicates+' 个重复编号。';
   }
   function readCopy(raw){
     if(raw.length>32*1024*1024)throw Error('请分开导入，每个页面最多 32 MB。');

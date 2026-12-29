@@ -562,7 +562,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 
-function edit(src,quick=false) {
+function edit(src,quick=false,pickup=null) {
   const fresh=!src||src.demo;
   const x=fresh?{id:uid(),groups:idsFor(currentFolder()),tags:byTag,design:records().length%6,
     system:'CoC 6版',fav:filter==='fav',rating:0,shared:false,creator:byAuthor.startsWith('=')?byAuthor.slice(1):''}:{...src};
@@ -592,7 +592,7 @@ function edit(src,quick=false) {
       '<button type="button" id="getItem">获取</button></div><div class="sub" id="boothHint" role="status"></div><div id="fetchArea"></div>' +
       translationField() +
       '<span id="readerProgress" class="sub" hidden role="status"></span>' +
-      '<details id="manual"><summary>导入文件或 JSON</summary><div class="stack"><p class="sub">选择保存的商品网页，或粘贴页面内容、JSON 或 HTML。<a id="rawLink" class="linkout" target="_blank" rel="noopener" hidden>打开商品 JSON ↗</a></p><input type="file" id="localFile" accept=".json,.html,.htm,.mhtml,.mht"><textarea id="rawText" rows="2" placeholder="粘贴商品页内容、JSON 或 HTML"></textarea><button type="button" id="pasteData">从内容提取</button></div></details></div>' +
+      '<details id="manual"><summary>其他方式 · 书签、文件或 JSON</summary><div class="stack"><a class="linkout" target="_blank" rel="noopener noreferrer" href="./bookmark.html">添加「带回手记」书签 ↗</a><p class="sub">选择保存的商品网页，或粘贴页面内容、JSON 或 HTML。<a id="rawLink" class="linkout" target="_blank" rel="noopener" hidden>打开商品 JSON ↗</a></p><input type="file" id="localFile" accept=".json,.html,.htm,.mhtml,.mht"><textarea id="rawText" rows="2" placeholder="粘贴商品页内容、JSON 或 HTML"></textarea><button type="button" id="pasteData">从内容提取</button></div></details></div>' +
       '</details>'+
       f('title', '模组名称 *', '可填写中文译名', 'required') +
       f('creator', '模组作者', '默认使用 BOOTH 店铺名', 'list="knownCreators"') +
@@ -657,7 +657,7 @@ function edit(src,quick=false) {
     id('clearImg').hidden = !x.image;
     paintRating(x.rating);
   };
-  boothInput(x, repaint, quick);
+  const importBooth=boothInput(x, repaint, quick);
 
   bindSuggestions(id('ftags'));
   const firstTarget=()=>$('#groupPick input:checked')?.value||'';
@@ -681,6 +681,7 @@ function edit(src,quick=false) {
       batchDialog(firstTarget());
     };
   repaint();
+  if(pickup)importBooth(pickup);
   id('cancel').onclick = closeModal;
   id('upload').onclick = () => id('file').click();
   id('clearImg').onclick = () => {
@@ -1099,6 +1100,12 @@ initCatalog();
 try { localStorage.removeItem('interlude:booth-relay') } catch {}
 if(location.hash.startsWith('#booth-reader='))history.replaceState(null,'',location.pathname+location.search);
 boot().then(()=>{
+  if(boothPickup){
+    try{openBoothPickup(boothPickup)}
+    catch{toast('书签资料不完整，请回到 BOOTH 页面重新导入。')}
+    finally{boothPickup=''}
+    return;
+  }
   const item=location.hash.match(/^#booth=(?:([a-z0-9-]{1,63})\/)?([1-9]\d{0,9})$/);
   if(!item||box.open||id('quick').disabled)return;
   history.replaceState(null,'',location.pathname+location.search);

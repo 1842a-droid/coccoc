@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>带回手记 · BOOTH 书签</title>
+<link rel="icon" href="mark.svg">
+<style>
+:root{color-scheme:light dark;--bg:#f6f4ef;--paper:#fffefa;--ink:#292639;--muted:#645f71;--accent:#574195;--tint:#eee9fa;--rule:#e0dbe4}
+@media(prefers-color-scheme:dark){:root{--bg:#191820;--paper:#24232e;--ink:#f4f0ff;--muted:#c4becf;--accent:#cebcff;--tint:#3e3556;--rule:#474454}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:664px;margin:auto;padding:clamp(22px,6vw,55px) 18px}
+header{display:flex;align-items:center;gap:10px;font-weight:650}header a{margin-left:auto;font-weight:400}
+h1{font-size:clamp(25px,5vw,34px);letter-spacing:.02em;margin:30px 0 4px;line-height:1.4}
+p{margin:8px 0;color:var(--muted)}
+a{color:var(--accent);text-underline-offset:4px}
+section{background:var(--paper);padding:clamp(16px,5vw,30px);border:1px solid var(--rule);border-radius:20px;margin:22px 0}
+nav{display:flex;border-bottom:1px solid var(--rule);margin-bottom:20px;gap:4px}
+button,#drag{font:inherit;border:0;cursor:pointer;text-align:center}
+nav button{flex:1;padding:6px 4px 10px;color:var(--muted);border-bottom:3px solid transparent;background:none}
+nav button[aria-pressed=true]{font-weight:700;color:var(--accent);border-color:var(--accent)}
+ol{padding-left:1.45em;margin-bottom:0}
+li+li{margin-top:10px}li::marker{font-weight:650;color:var(--accent)}
+#copy,#drag{display:block;width:100%;border-radius:12px;font-weight:650;padding:12px;color:white;background:#6046a4;text-decoration:none}
+#drag{cursor:grab;font-size:18px;border:1px dashed var(--accent);background:var(--tint);color:var(--accent)}
+#drag:active{cursor:grabbing}
+#result{font-size:14px;color:var(--accent)}
+#raw{width:100%;font:13px/1.4 monospace;padding:8px;overflow-wrap:anywhere}
+footer,details{font-size:14px;color:var(--muted)}
+summary{cursor:pointer;font-weight:600;color:var(--ink)}
+details{padding:14px 0;border-top:1px solid var(--rule)}
+[hidden]{display:none!important}
+</style>
+<script src="booth-bookmark.js?v=53" defer></script>
+</head>
+<body>
+<main>
+<header><img width="32" height="32" src="mark.svg" alt="">幕间手记<a href="./index.html?v=53">返回手记 ↗</a></header>
+<h1>把 BOOTH 商品带回手记</h1>
+<p>保存一次书签。以后打开商品页或店铺，点「带回手记」就能填写草稿或勾选商品。</p>
+<section>
+<nav id="method" aria-label="选择设备">
+<button data-method="desktop" aria-pressed="true">电脑</button>
+<button data-method="android" aria-pressed="false">安卓</button>
+<button data-method="ios" aria-pressed="false">iPhone</button>
+</nav>
+<div id="mobileCopy" hidden><button id="copy">复制书签代码</button></div>
+<div id="desktop">
+<a id="drag" draggable="true" title="拖动到浏览器书签栏">带回手记</a>
+<ol>
+<li>把上面紫色的<strong>带回手记</strong>拖到浏览器书签栏。Chrome 或 Edge 可按 Ctrl + Shift + B 显示书签栏。</li>
+<li>打开 BOOTH 的公开商品或店铺，等内容显示后，点书签栏里的<strong>带回手记</strong>。</li>
+<li>核对资料，点「保存」或「加入所选」。用浏览器返回键可以继续逛店铺。</li>
+</ol>
+</div>
+<div id="android" hidden>
+<ol>
+<li>点上方「复制书签代码」，然后在 Chrome 菜单里把本页加到书签。</li>
+<li>编辑这条书签，名称填<strong>带回手记</strong>。清空网址，粘贴刚才的整段代码并保存。</li>
+<li>打开 BOOTH 商品或店铺。在地址栏输入<strong>带回手记</strong>，点下拉列表里带星标的书签。不要按搜索。</li>
+</ol>
+</div>
+<div id="ios" hidden>
+<ol>
+<li>在 Safari 打开本页，点上方「复制书签代码」。点分享按钮，选择「添加书签」。</li>
+<li>打开书签列表，长按刚存的书签，选择「编辑」。名称填<strong>带回手记</strong>，把网址全部换成复制的代码并保存。</li>
+<li>在 Safari 打开 BOOTH 的商品或店铺，等内容显示后，在书签列表点<strong>带回手记</strong>。</li>
+</ol>
+</div>
+<p id="result" role="status"></p>
+<textarea hidden readonly id="raw" rows="4" aria-label="书签代码"></textarea>
+</section>
+<details><summary>点了书签没有反应</summary>
+<p>请用平时记录手记的浏览器打开 BOOTH，避免在聊天软件内打开。确认书签网址以 <code>javascript:</code> 开头。若浏览器或页面禁止执行书签，可在商品页全选复制，再粘贴到手记的 BOOTH 输入框。</p></details>
+<details><summary>会带回哪些资料？</summary>
+<p>商品页会提取能识别的标题、店铺、编号、版本价格、简介和图片链接。店铺页只带回当前页的商品清单。不会读取账号凭据、购买记录或下载文件。</p>
+<p>资料通过网址片段交给手记，打开时移除。封面尝试从 BOOTH 图片站读取。核对后再保存或翻译。<a href="booth-bookmark.js?v=53">查看书签源码</a></p></details>
+<footer>只在无需登录或验证的公开页面使用。不会自动保存或公开记录。</footer>
+</main></body></html>

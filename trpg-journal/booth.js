@@ -536,6 +536,40 @@ function boothLocal(d) {
     images: (Array.isArray(d.images)?d.images:[]).filter(Boolean).map(a=>({thumb:a.resized||a.original,original:a.original})),
   });
 }
+// Treat bookmark input like an untrusted file. Never navigate to a supplied
+// URL, execute markup, automatically translate, or save a record on receipt.
+function openBoothPickup(value){
+  if(!value||value.length>185000)throw Error('书签资料过长或不完整。');
+  const d=JSON.parse(decodeURIComponent(value));
+  const str=(v,max=350)=>typeof v==='string'?v.trim().slice(0,max):'';
+  const slug=validShop(d?.slug)?d.slug:'',shop=str(d?.shop,160)||slug;
+  const valid=p=>typeof p?.id==='string'&&/^[1-9]\d{0,9}$/.test(p.id)&&!!str(p.title)&&
+    !p.is_adult&&!p.is_placeholder&&!/R[- ]?18\b/i.test(p.title);
+  if(Array.isArray(d?.list)){
+    if(!slug||d.list.length>100)throw Error('店铺或列表无效。');
+    const list=d.list.filter(valid).map(p=>({id:p.id,title:str(p.title),shop,shopId:slug,
+      category:str(p.category,50),price:str(p.price,60),variants:[]}));
+    if(!list.length)throw Error('没有可导入的商品。');
+    shopDialog('https://'+slug+'.booth.pm/','want',{list});
+    return;
+  }
+  if(!valid(d))throw Error('未找到可导入的商品。');
+  const safeList=(a,n)=>Array.isArray(a)?a.slice(0,n):[];
+  const parts=safeList(d.parts,40).map(p=>({label:str(p?.label,140),body:str(p?.body,11500)})).filter(p=>p.body);
+  const summary=str(d.summary,4000);
+  const images=safeList(d.images,12).map(url=>publicPhoto(url,d.id)).filter(Boolean).map(thumb=>({thumb}));
+  const variants=boothVariants({variants:safeList(d.variants,80).map(p=>({
+    id:str(p?.id,60),name:str(p?.name,200),price:str(p?.price,40)
+  }))});
+  const product=readProduct({
+    id:d.id,title:str(d.title),shop,shopId:slug,parts,images,variants,price:str(d.price,60),
+    summary:parts.some(p=>p.body.includes(summary))?'':summary,
+    warning:'已从 BOOTH 商品页带回，请核对后保存。'
+  });
+  product.direct=true;
+  product.fromCopy=true;
+  edit(null,true,product);
+}
 function boothInput(x, paint, quick) {
   const input = id('fbooth'),
     area = id('fetchArea'),
@@ -562,7 +596,14 @@ function boothInput(x, paint, quick) {
   jsonCopy.target='_blank';
   jsonCopy.rel='noopener noreferrer';
   jsonCopy.textContent='打开商品 JSON ↗';
-  quickCopy.append(visit,' 或 ',jsonCopy,'，全选复制，再粘贴回上面的链接框。');
+  const pickupHelp=document.createElement('a');
+  pickupHelp.className='linkout';
+  pickupHelp.target='_blank';
+  pickupHelp.rel='noopener noreferrer';
+  pickupHelp.href='./bookmark.html';
+  pickupHelp.textContent='添加「带回手记」书签 ↗';
+  quickCopy.append(visit,'，点「带回手记」书签即可导入。',pickupHelp,document.createElement('br'),
+    '也可以',jsonCopy,'，全选复制，再粘贴回上面的链接框。');
   hint.after(quickCopy);
   const rawLink=id('rawLink');
   function linkToItem(no){
@@ -810,6 +851,7 @@ function boothInput(x, paint, quick) {
       toast('请选 BOOTH 商品页 HTML、MHTML 或 JSON。');
     }
   };
+  return pasted;
 }
 async function readItemFile(file){
   if(!file||file.size>32*1024*1024)throw Error('单个商品网页不能超过 32 MB。');
