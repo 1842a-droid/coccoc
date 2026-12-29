@@ -36,7 +36,7 @@ async function readReaderStream(response,announce,kind){
         if(!line.trim())continue;
         const event=JSON.parse(line);
         if(event.error){
-          throw boothFailure(Number(event.status)||502,kind);
+          throw boothFailure(Number(event.status)||502,kind,event.error);
         }
         if(event.data)return event.data;
         if(event.progress)announce(String(event.progress).slice(0,120));
@@ -46,13 +46,41 @@ async function readReaderStream(response,announce,kind){
   }finally{reader.cancel().catch(()=>{})}
 }
 
-function boothFailure(status,kind){
-  const message=status===429?'BOOTH 暂时限流，请稍后再试。':
-    status===403||status===401?'BOOTH 未允许自动读取'+kind+'（HTTP '+status+'）。':
-    status===404?'没有找到公开的'+kind+'。':
-    status===504?kind+'读取超时。':kind+'获取失败（HTTP '+status+'）。';
+// A 403 in the relay protocol can also represent a redirect, a page gate,
+// or the relay's own checks. Display only recognized causes, never raw bodies.
+function boothFailure(status,kind,reason=''){
+  const detail=typeof reason==='string'?reason.slice(0,240):'';
+  let message='',stop=false;
+  if(status===403||status===401){
+    const refused=detail.match(/^BOOTH 拒绝了云端的(商品页|商品|店铺目录|图片)请求（HTTP (403|401)）/);
+    const moved=detail.match(/^BOOTH (商品页|商品|店铺目录|图片)跳到其他页面（HTTP (30[12378])）/);
+    const resource=name=>({商品页:'商品页',商品:'商品 JSON 接口',店铺目录:'店铺目录',图片:'封面'})[name];
+    if(refused){
+      message='BOOTH 的'+resource(refused[1])+'拒绝了云端请求（HTTP '+refused[2]+'）。';
+      stop=refused[2]==='401';
+    }else if(moved){
+      message='BOOTH 的'+resource(moved[1])+'发生跳转（HTTP '+moved[2]+'），未继续读取。';
+      stop=true;
+    }else if(detail.includes('请在幕间手记中使用')){
+      message='手记的读取服务未通过来源校验，请从手记主页重新打开。';
+      stop=true;
+    }else if(detail.includes('仅支持一般公开商品')){
+      message='该商品未通过公开商品检查，无法自动导入。';
+      stop=true;
+    }else if(detail.includes('需要验证')||detail.includes('进行验证')){
+      message='BOOTH 页面要求验证或限制了公开展示。';
+      stop=true;
+    }else{
+      message=kind+'请求被拒绝（HTTP '+status+'），未返回具体原因。';
+    }
+  }else if(status===429)message='请求过于频繁，请稍后再试。';
+  else if(status===404)message='没有找到公开的'+kind+'。';
+  else if(status===504)message=kind+'读取超时。';
+  else if(status===422)message='已收到页面，但无法识别'+kind+'。';
+  else message=kind+'获取失败（HTTP '+status+'）。';
   const e=Error(message);
   e.status=status;
+  e.stop=stop;
   return e;
 }
 async function requestRelay(path,signal,locale='ja'){
@@ -77,7 +105,13 @@ async function requestRelay(path,signal,locale='ja'){
       clearTimeout(timeout);
       timeout=setTimeout(stop,30000);
     }
-    if(!res.ok)throw boothFailure(res.status,directory?'店铺目录':photo?'封面':'商品资料');
+    if(!res.ok){
+      let reason='';
+      if(res.headers?.get('content-type')?.includes('application/json')){
+        try{reason=(await res.json())?.error}catch{}
+      }
+      throw boothFailure(res.status,directory?'店铺目录':photo?'封面':'商品资料',reason);
+    }
     if(directory||detail&&res.headers.get('content-type')?.includes('application/x-ndjson'))
       return await readReaderStream(res,announce,directory?'目录':'商品资料');
     if(path.includes('/image/'))return await res.blob();

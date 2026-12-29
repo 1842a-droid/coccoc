@@ -456,12 +456,18 @@ async function fetchItem(no, signal, source='') {
     const item=await relayReader(path,signal,locale);
     return {...readProduct(item),viaRelay:true,locale};
   }catch(e){
-    if(signal?.aborted||[401,404,429].includes(e.status))throw e;
+    if(signal?.aborted||e.stop||[401,404,429].includes(e.status))throw e;
     // An older deployment can reject the JSON request even for a public page.
     // Try the public link in the current browser only, with no credentials.
     try{return await browserItem(no,signal,source,e.status===403)}
     catch(second){
-      if(signal?.aborted||second.stop&&e.status!==403)throw second;
+      if(signal?.aborted)throw second;
+      if(e.status===403){
+        const info=second.message.includes('超时')?'浏览器直连超时。':
+          second.message.includes('未找到商品资料')?'浏览器收到的页面没有可识别的商品资料。':
+          '浏览器直连也未能取得资料。';
+        e.message+=info;
+      }else if(second.stop)throw second;
       throw e;
     }
   }
