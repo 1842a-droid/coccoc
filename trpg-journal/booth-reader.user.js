@@ -1,11 +1,11 @@
 // ==UserScript==
 // @name         幕间手记 · BOOTH 读取
 // @namespace    https://1842a-droid.github.io/coccoc/
-// @version      1.4.0
+// @version      1.5.0
 // @updateURL    https://1842a-droid.github.io/coccoc/trpg-journal/booth-reader.user.js
 // @downloadURL  https://1842a-droid.github.io/coccoc/trpg-journal/booth-reader.user.js
 // @noframes
-// @description  在幕间手记中按需读取公开的 BOOTH 商品资料与封面，不使用账号登录信息。
+// @description  在幕间手记中按需读取 BOOTH 商品资料与封面（含 R18 商品）。默认只附带年龄确认 Cookie，被拦截时才回退使用本浏览器的 BOOTH Cookie。
 // @match        https://1842a-droid.github.io/coccoc/trpg-journal/*
 // @connect      booth.pm
 // @connect      booth.pximg.net
@@ -58,7 +58,7 @@
   document.addEventListener('paste', allow, true);
   document.addEventListener('click', allow, true);
   document.addEventListener('keydown', allow, true);
-  function load(url, kind, responseType='blob') {
+  function load(url, kind, responseType='blob', account=false) {
     const pic = kind === '封面';
     const wait = kind === '商品正文' ? 8000 : 18000;
     const site = pic ? 'booth.pximg.net' : 'booth.pm';
@@ -122,7 +122,10 @@
         handle = request({
           method: 'GET',
           url,
-          anonymous: true,
+          // R18 items need BOOTH's age-confirmation cookie. Normally only that
+          // cookie is sent; account=true falls back to this browser's BOOTH cookies.
+          anonymous: !account,
+          ...(pic ? {} : { cookie: 'adult=t', headers: { Cookie: 'adult=t' } }),
           redirect: 'error',
           timeout: wait,
           ...(pic ? { responseType } : {}),
@@ -137,7 +140,7 @@
       }
     });
     return result.catch(e=>{
-      if(pic&&responseType==='blob'&&/未能取得|格式异常/.test(e.message))return load(url,kind,'arraybuffer');
+      if(pic&&responseType==='blob'&&/未能取得|格式异常/.test(e.message))return load(url,kind,'arraybuffer',account);
       throw e;
     });
   }
@@ -230,15 +233,24 @@
   async function item(n, progress, photosOnly=false) {
     const link = 'https://booth.pm/ja/items/' + n;
     progress('商品资料');
-    const json = await load(link + '.json', '商品资料');
+    let json;
+    try {
+      json = await load(link + '.json', '商品资料');
+      if (!/^\s*\{/.test(json)) throw Error('年龄确认');
+    } catch (e) {
+      if (/不存在/.test(e.message)) throw e;
+      // Age gate or redirect: retry once with this browser's BOOTH cookies.
+      progress('商品资料');
+      json = await load(link + '.json', '商品资料', 'blob', true);
+    }
     let d;
     try {
       d = JSON.parse(json);
     } catch {
       throw Error('BOOTH 没有返回商品 JSON，请打开商品页确认能否公开访问。');
     }
-    if (!d || String(d.id) !== n || !d.name || d.is_adult || d.is_placeholder)
-      throw Error('仅支持一般公开商品。');
+    if (!d || String(d.id) !== n || !d.name || d.is_placeholder)
+      throw Error('商品资料不完整，可能已下架；R18 商品请先在浏览器打开 BOOTH 完成年龄确认。');
     let pics = (d.images || []).filter(Boolean).map(p=>({original:valid(p.original,n)?p.original:p.resized,resized:p.resized})).filter((p) => valid(p.original, n)).slice(0, 40);
     images.set(
       n,
@@ -249,7 +261,11 @@
       warning = '';
     progress('商品正文');
     try {
-      const raw = await load(link, '商品正文');
+      let raw = await load(link, '商品正文');
+      if (!raw.includes('shop__text') && /年齢確認|adult/i.test(raw)) {
+        progress('商品正文');
+        raw = await load(link, '商品正文', 'blob', true);
+      }
       const template = document.createElement('template');
       template.innerHTML = raw;
       variants = boothVariants(d,template.content);
@@ -305,7 +321,7 @@
       )
         continue;
       seen.add(id);
-      if (p.is_adult || p.is_placeholder || /R[- ]?18\b/i.test(p.name)) {
+      if (p.is_placeholder) {
         excluded++;
         continue;
       }
@@ -400,7 +416,8 @@
   root.dataset.boothCovers = '1';
   root.dataset.boothVariants = '1';
   root.dataset.boothShop = '1';
-  root.dataset.boothReaderVersion = '1.4.0';
+  root.dataset.boothAdult = '1';
+  root.dataset.boothReaderVersion = '1.5.0';
   root.dataset.boothReaderProtocol = '2';
   root.dataset.boothReader = '1';
 })();

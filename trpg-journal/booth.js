@@ -111,11 +111,11 @@ function readerTip(){
   return document.documentElement.dataset.boothReader==='no-api'?'脚本未获得跨站请求权限，请检查 Via 或油猴授权。':'链接获取需要 BOOTH 读取脚本。安装并启用后请刷新手记。';
 }
 function addScriptHelp(el,always=false){
-  if(!always&&installed()&&document.documentElement.dataset.boothCovers ==='1')return;
+  if(!always&&installed()&&document.documentElement.dataset.boothCovers ==='1'&&document.documentElement.dataset.boothAdult==='1')return;
   const link='https://1842a-droid.github.io/coccoc/trpg-journal/booth-reader.user.js';
   const info=document.createElement('div');
   info.className='sub scriptHelp';
-  info.innerHTML='<span>'+(installed()?'请更新读取脚本以支持书签和批量补图。':readerTip())+'</span> <a class="linkout" href="'+link+'" target="_blank" rel="noopener">安装脚本 ↗</a> <button type="button" class="link">复制 Via 脚本链接</button>';
+  info.innerHTML='<span>'+(installed()?'请更新读取脚本到 1.5.0（支持 R18 商品、书签和批量补图）。':readerTip())+'</span> <a class="linkout" href="'+link+'" target="_blank" rel="noopener">安装脚本 ↗</a> <button type="button" class="link">复制 Via 脚本链接</button>';
   info.querySelector('button').onclick=async()=>{
     try{await navigator.clipboard.writeText(link);toast('已复制脚本网址')}
     catch{prompt('请复制脚本网址',link)}
@@ -359,7 +359,7 @@ function copiedProduct(text,html,expected){
   const title=heading?.textContent.trim()||'';
   const data=copiedProductText(text,title);
   if(!data.title||(!data.hasPrice&&!root.querySelector('section.shop__text'))||
-    /R[- ]?18\b/i.test(data.title)||/^(?:年齢確認|年龄确认|ログイン|[¥￥])/i.test(data.title))
+    /^(?:年齢確認|年龄确认|ログイン|[¥￥])/i.test(data.title))
     throw Error('没有识别到公开商品。请在商品页全选复制，或复制商品 JSON。');
   const pictures=[],seen=new Set();
   let number=parseNo(root.querySelector('link[rel="canonical"]')?.getAttribute('href')||root.querySelector('[property="og:url"]')?.content||'');
@@ -494,8 +494,8 @@ function draftOf(p, i = 0) {
   };
 }
 function boothLocal(d) {
-  if (!d || !parseNo(String(d.id)) || typeof d.name !== 'string' || d.is_adult || d.is_placeholder)
-    throw Error('请选择公开的 BOOTH 商品 JSON。');
+  if (!d || !parseNo(String(d.id)) || typeof d.name !== 'string' || d.is_placeholder)
+    throw Error('请选择 BOOTH 商品 JSON。');
   return readProduct({
     id: parseNo(String(d.id)),
     title: d.name,
@@ -516,7 +516,7 @@ function openBoothPickup(value){
   const str=(v,max=350)=>typeof v==='string'?v.trim().slice(0,max):'';
   const slug=validShop(d?.slug)?d.slug:'',shop=str(d?.shop,160)||slug;
   const valid=p=>typeof p?.id==='string'&&/^[1-9]\d{0,9}$/.test(p.id)&&!!str(p.title)&&
-    !p.is_adult&&!p.is_placeholder&&!/R[- ]?18\b/i.test(p.title);
+    !p.is_placeholder;
   if(Array.isArray(d?.list)){
     if(!slug||d.list.length>100)throw Error('店铺或列表无效。');
     const list=d.list.filter(valid).map(p=>({id:p.id,title:str(p.title),shop,shopId:slug,

@@ -244,7 +244,7 @@ function readShopPage(slug,source){
       )
         continue;
       seen.add(id);
-      if (p.is_adult || p.is_placeholder || /R[- ]?18\b/i.test(p.name)) {
+      if (p.is_placeholder) {
         excluded++;
         continue;
       }
@@ -280,7 +280,6 @@ function readShopPage(slug,source){
         if(row.matches('li,article,[data-item]'))break;
       }
       const text=card.textContent.normalize('NFKC').trim();
-      if(/R[- ]?18\b/i.test(text)){seen.add(id);excluded++;continue}
       const title=Array.from(card.querySelectorAll('a[href*="/items/"]')).filter(a=>numberOf(a)===id)
         .map(a=>a.textContent.trim()).find(t=>t&&!/^(¥|￥|https?:)/.test(t))||
         anchor.getAttribute('title')||anchor.querySelector('img')?.alt||anchor.textContent.trim();
