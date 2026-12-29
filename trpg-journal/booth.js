@@ -174,6 +174,16 @@ async function fetchReader(path, signal) {
     const shop=path.startsWith('/shop/');
     const canRead=ds.boothReader==='1'&&ds.boothReaderProtocol==='2'&&(shop?ds.boothShop:ds.boothVariants)==='1';
     if(!canRead)return relayReader(path,signal);
+    if(shop) {
+      const status=id('connection');
+      if(status)status.textContent='已检测到本机读取脚本，正在直接读取店铺';
+      try{return await localReader(path,signal)}
+      catch(e){
+        if(signal?.aborted)throw e;
+        if(status)status.textContent='本机脚本未能读取店铺，已切换到云端';
+        return relayReader(path,signal);
+      }
+    }
     if(!scriptReaders.has(signal)){
       try{return await relayReader(path,signal)}
       catch(e){
@@ -184,7 +194,10 @@ async function fetchReader(path, signal) {
     const status=id('connection');
     if(status)status.textContent='云端读取失败，已切换至本机脚本';
   }
-  if (!installed()) throw Error(notRunning);
+  return localReader(path,signal);
+}
+async function localReader(path,signal){
+  if(document.documentElement.dataset.boothReader!=='1')throw Error(notRunning);
   if (signal?.aborted) throw Error('已取消');
   const key = crypto.randomUUID(),
     modern = readerV2(),

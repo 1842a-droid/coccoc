@@ -18,14 +18,66 @@ function loadRelay(){
 }
 let boothRelay=loadRelay();
 
+const shopVersions=new WeakMap();
+
+function readShopResult(packet,slug){
+  if(!Array.isArray(packet?.list)||packet.list.length>200)throw Error('店铺目录格式不正确。');
+  const list=[],seen=new Set();
+  for(const p of packet.list){
+    if(!p||!/^[1-9]\d{0,9}$/.test(p.id)||p.shopId!==slug||typeof p.title!=='string'||
+       !p.title.trim()||seen.has(String(p.id))||/R[- ]?18\b/i.test(p.title))continue;
+    seen.add(String(p.id));
+    list.push({id:String(p.id),title:p.title.slice(0,350),shop:String(p.shop||slug).slice(0,160),
+      shopId:slug,category:String(p.category||'').slice(0,80),price:String(p.price??'').slice(0,80),
+      variants:boothVariants({variants:Array.isArray(p.variants)?p.variants.slice(0,100):[]})});
+  }
+  const excluded=Number.isSafeInteger(packet.excluded)?packet.excluded:0;
+  if(!list.length&&!excluded)throw Error('目录未返回商品。');
+  return {list,more:packet.more===true,excluded};
+}
+
+async function readDirectoryResponse(response,announce){
+  if(!response.body||!response.headers.get('content-type')?.includes('application/x-ndjson'))
+    throw Error('请确认 Worker 已更新到 v3。');
+  const reader=response.body.getReader(),decoder=new TextDecoder();
+  let text='',bytes=0;
+  try{
+    for(;;){
+      const {value,done}=await reader.read();
+      if(done)break;
+      bytes+=value.byteLength;
+      if(bytes>4*1024*1024)throw Error('目录超过单页大小上限。');
+      text+=decoder.decode(value,{stream:true});
+      const lines=text.split('\n');
+      text=lines.pop();
+      for(const line of lines){
+        if(!line.trim())continue;
+        const event=JSON.parse(line);
+        if(event.error){
+          const error=Error(String(event.error).slice(0,160));
+          error.status=Number(event.status)||502;
+          throw error;
+        }
+        if(event.data)return event.data;
+        if(event.progress)announce(String(event.progress).slice(0,120));
+      }
+    }
+    throw Error('目录传输提前结束。');
+  }finally{reader.cancel().catch(()=>{})}
+}
+
 async function requestRelay(origin,path,signal){
   const cancel=new AbortController(),stop=()=>cancel.abort();
   if(signal?.aborted)throw Error('已取消');
   signal?.addEventListener('abort',stop,{once:true});
-  const timeout=setTimeout(stop,path==='/status'?8500:path.startsWith('/shop/')?22000:37000);
+  const directory=path.startsWith('/catalog/'),legacy=path.startsWith('/shop/');
+  let stage='',received=false;
+  const announce=info=>{stage=info;const el=id('readerProgress');if(el&&!signal?.aborted)el.textContent=info+'…'};
+  const timeout=setTimeout(stop,path==='/status'?10000:directory?49000:legacy?42000:37000);
   try{
     const res=await fetch(origin+'/v1'+path,{mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',
       redirect:'error',cache:'no-store',signal:cancel.signal});
+    received=true;
     if(!res.ok){
       let problem;
       try{problem=(await res.json())?.error}catch{}
@@ -34,12 +86,19 @@ async function requestRelay(origin,path,signal){
       if(err.message.includes('要求跳转、登录或验证'))err.message='云端收到跳转或拒绝访问，未取得公开资料。';
       throw err;
     }
+    if(directory)return await readDirectoryResponse(res,announce);
+    if(legacy)announce('正在接收旧版 Worker 返回的店铺整页');
     if(path.includes('/image/'))return await res.blob();
     if(!res.headers.get('content-type')?.includes('application/json'))throw Error('地址未运行手记的 BOOTH 服务。');
     return await res.json();
   }catch(e){
     if(signal?.aborted)throw Error('已取消');
-    if(cancel.signal.aborted)throw Error(path==='/status'?'当前浏览器连接读取服务超时，请切换网络或直接粘贴店铺页面。':'等待 BOOTH 资料超时。');
+    if(cancel.signal.aborted){
+      if(path==='/status')throw Error('连接读取服务超时，请切换网络。');
+      if(legacy)throw Error('旧版 Worker 读取整页超时，请将读取服务更新到 v3。');
+      if(directory)throw Error(!received?'目录请求没有收到 Worker 响应。':(stage||'接收目录')+'时连接超时。');
+      throw Error(path.includes('/image/')?'接收封面超时。':'接收商品资料超时。');
+    }
     if(e.name==='TypeError')throw Error('无法连接读取服务，请核对 Worker 地址、部署状态及当前网络。');
     if(e.name==='SyntaxError')throw Error('读取服务返回格式不正确，请核对部署版本。');
     throw e;
@@ -157,11 +216,19 @@ async function relayReader(path,signal){
   }
   try{
     const origin=boothRelay;
-    if(shop&&path.endsWith('/1')){
+    const known=signal&&shopVersions.get(signal);
+    let revision=known?.origin===origin?known.revision:0;
+    if(shop&&(path.endsWith('/1')||!revision)){
       if(progress)progress.textContent='正在连接读取服务…';
       const state=await requestRelay(origin,'/status',signal);
       if(state?.reader!=='coccoc-booth'||state.version!==1)throw Error('读取服务地址或版本不正确。');
-      if(progress)progress.textContent='服务已连接，正在读取店铺目录…';
+      revision=Number(state.revision)||1;
+      if(signal)shopVersions.set(signal,{origin,revision});
+      if(progress)progress.textContent='服务 v'+revision+' 已连接，正在读取店铺目录…';
+    }
+    if(shop&&revision>=3){
+      const packet=await requestRelay(origin,path.replace('/shop/','/catalog/'),signal);
+      return readShopResult(packet,path.split('/')[2]);
     }
     const data=await requestRelay(origin,path,signal);
     if(image)return data;
@@ -199,7 +266,7 @@ function openReaderSettings(address=boothRelay,parentSignal){
   url.oninput();
   function close(){life.abort();panel.close();panel.remove()}
   parentSignal?.addEventListener('abort',close,{once:true,signal:life.signal});
-  function commit(origin){
+  function commit(origin,revision){
     try{
       if(origin===defaultRelay)localStorage.removeItem(relayStorage);
       else localStorage.setItem(relayStorage,origin);
@@ -207,7 +274,7 @@ function openReaderSettings(address=boothRelay,parentSignal){
     boothRelay=origin;
     close();
     document.dispatchEvent(new Event('interlude:booth-change'));
-    toast(origin?'已连接读取服务，可粘贴 BOOTH 链接。':'已停用服务，可使用脚本或手动导入。');
+    toast(origin?'已连接 BOOTH 读取服务 v'+revision+(revision<3?'，建议更新到 v3。':'。'):'已停用服务，可使用脚本或手动导入。');
   }
   off.onclick=()=>{try{commit('')}catch(e){status.textContent=e.message}};
   panel.oncancel=e=>{e.preventDefault();close()};
@@ -220,7 +287,7 @@ function openReaderSettings(address=boothRelay,parentSignal){
       status.textContent='正在连接读取服务…';
       const response=await requestRelay(origin,'/status',life.signal);
       if(response?.reader!=='coccoc-booth'||response.version!==1)throw Error('请使用幕间手记专用的 BOOTH 服务。');
-      if(!life.signal.aborted)commit(origin);
+      if(!life.signal.aborted)commit(origin,Number(response.revision)||1);
     }catch(e){status.textContent=e.message}
     finally{connect.disabled=url.disabled=off.disabled=resetURL.disabled=false}
   };

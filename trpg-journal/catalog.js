@@ -229,7 +229,7 @@ function shopDialog(url = '', dest = 'want') {
         'https://店铺名.booth.pm/',
         'aria-label="BOOTH 店铺网址" autocomplete="off"',
       ) +
-      '<button id="readShop">读取店铺</button></div><p class="sub" id="shopMsg" role="status">自动翻页，预选可能的模组。未识别的商品可手动勾选。跳过已记录、需验证或不可见的商品。</p>' +
+      '<button id="readShop">读取店铺</button><button id="stopShop" hidden>停止读取</button></div><p class="sub" id="shopMsg" role="status">自动翻页，预选可能的模组。未识别的商品可手动勾选。跳过已记录、需验证或不可见的商品。</p>' +
       '<details id="manualShop"><summary>从店铺页面导入 · 无需连接服务</summary>'+
       '<div class="stack"><p class="sub"><a class="linkout" target="_blank" rel="noopener noreferrer" id="visitShop" hidden>打开店铺 ↗</a> 等商品显示后全选网页并复制，粘贴到下面。也可以选择保存的店铺网页，支持分多页追加。</p>'+
       '<textarea id="shopClipboard" rows="2" aria-label="粘贴店铺页面" placeholder="在这里粘贴复制的店铺页面内容"></textarea>'+
@@ -285,6 +285,9 @@ function shopDialog(url = '', dest = 'want') {
     catalog.querySelectorAll('input,button,select').forEach((b) => (b.disabled = on));
     count();
   }
+  const stopShop=id('stopShop');
+  let reading=null;
+  stopShop.onclick=()=>reading?.abort();
   const manual=id('manualShop'),visit=id('visitShop'),clip=id('shopClipboard');
   function showShopLink(){
     const shop=parseShop(urlField.value);
@@ -416,13 +419,20 @@ function shopDialog(url = '', dest = 'want') {
     }
     if(slug!==v||!next)beginShop(v);
     lock(true);
+    manual.open=false;
+    const current=new AbortController();
+    const cancel=()=>current.abort();
+    signal.addEventListener('abort',cancel,{once:true});
+    reading=current;
+    button.hidden=true;
+    stopShop.hidden=false;
     try {
       for (let i = 0; next && i < 80; i++) {
         if (i) await delay(800);
-        if (signal.aborted) return;
+        if(current.signal.aborted)throw Error('已停止读取。');
         msg.textContent = '正在读取第 ' + next + ' 页… 已找到 ' + items.length + ' 件新商品';
-        const data = await fetchReader('/shop/' + slug + '/' + next, signal);
-        if (signal.aborted) return;
+        const data = await fetchReader('/shop/' + slug + '/' + next, current.signal);
+        if(current.signal.aborted)throw Error('已停止读取。');
         if (!Array.isArray(data?.list)) throw Error('未能识别店铺目录。');
         includeShop(data);
         const page = next;
@@ -444,10 +454,14 @@ function shopDialog(url = '', dest = 'want') {
     } catch (e) {
       if(!signal.aborted){
         showShopLink();
-        manual.open=true;
-        msg.textContent='第 '+next+' 页 · '+e.message+(items.length?' 已读取的商品仍可导入。':'');
+        manual.open=!current.signal.aborted;
+        msg.textContent=(current.signal.aborted?'已停止读取。':'第 '+next+' 页 · '+e.message)+(items.length?' 已读取的商品仍可导入。':'');
       }
     } finally {
+      signal.removeEventListener('abort',cancel);
+      reading=null;
+      stopShop.hidden=true;
+      button.hidden=false;
       if (!signal.aborted) {
         button.textContent = next ? (next===1?'重试':'继续读取') : '重新读取';
         lock(false);
