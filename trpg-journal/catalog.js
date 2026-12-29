@@ -293,7 +293,7 @@ function readShopPage(slug,source){
     return {list,excluded};
 }
 function shopDialog(url = '', dest = 'want') {
-  const direct=installed()&&document.documentElement.dataset.boothShop==='1';
+  const script=installed()&&document.documentElement.dataset.boothShop==='1';
   modal(
     '按店铺导入',
     '<div class="stack">' +
@@ -305,9 +305,9 @@ function shopDialog(url = '', dest = 'want') {
         'https://店铺名.booth.pm/',
         'aria-label="BOOTH 店铺网址" autocomplete="off"',
       ) +
-      '<button id="readShop" '+(direct?'':'hidden')+'>读取店铺</button><button id="stopShop" hidden>停止读取</button></div><p class="sub" id="shopMsg" role="status">'+
-      (direct?'自动翻页，预选可能的模组，跳过已有商品。':'填入店铺网址，再粘贴页面内容或选择文件。')+'</p>'+
-      '<details id="manualShop" '+(direct?'':'open')+'><summary>从店铺页面导入</summary>'+
+      '<button id="readShop">读取店铺</button><button id="stopShop" hidden>停止读取</button></div><p class="sub" id="shopMsg" role="status">'+
+      '自动翻页，预选可能的模组，跳过已有商品。</p>'+
+      '<details id="manualShop"><summary>从店铺页面导入</summary>'+
       '<div class="stack"><p class="sub"><a class="linkout" target="_blank" rel="noopener noreferrer" id="visitShop" hidden>打开店铺 ↗</a> 等商品显示后全选网页并复制，粘贴到下面。也可以选择保存的店铺网页，支持分多页追加。</p>'+
       '<textarea id="shopClipboard" rows="2" aria-label="粘贴店铺页面" placeholder="在这里粘贴复制的店铺页面内容"></textarea>'+
       '<input id="shopFiles" type="file" accept=".html,.htm,.mht,.mhtml" multiple aria-label="选择保存的店铺网页">'+
@@ -317,7 +317,7 @@ function shopDialog(url = '', dest = 'want') {
       opts(folderOptions(),dest) +
       '</select><button class="link" id="setTargets">应用</button></div>' +
       '<div class="checklist" id="products"></div>' +
-      (direct?translationField()+check('enrich','逐个补全简介和封面（较慢，每次最多 120 个）',false):'')+
+      translationField()+check('enrich','逐个补全简介和封面（较慢，每次最多 120 个）',false)+
       '<p class="sub">保存名称、作者、价格和编号。之后可在编辑页补全资料。</p>' +
       '<div class="between"><span class="sub" id="picked"></span><button class="primary" id="bringShop">加入所选</button></div></div></div>',
   );
@@ -332,10 +332,8 @@ function shopDialog(url = '', dest = 'want') {
     catalog = id('catalog'),
     destField = id('shopDest'),
     enrich = id('enrich');
-  if(direct){
-    bindTranslation(signal,mode=>{ if(mode)enrich.checked=true });
-    enrich.onchange=()=>{ if(!enrich.checked)id('autoStory').checked=false };
-  }
+  bindTranslation(signal,mode=>{ if(mode)enrich.checked=true });
+  enrich.onchange=()=>{ if(!enrich.checked)id('autoStory').checked=false };
   let items = [],
     seen,
     slug = '',
@@ -452,11 +450,11 @@ function shopDialog(url = '', dest = 'want') {
     if(slug!==shop||!seen)beginShop(shop);
     const before=items.length;
     includeShop(data);
-    if(direct)id('autoStory').checked=enrich.checked=false;
+    id('autoStory').checked=enrich.checked=false;
     showShopLink();
     count();
     msg.textContent='本页新增 '+(items.length-before)+' 件，共 '+items.length+' 件可选，跳过 '+duplicates+' 个重复编号。请核对后加入。';
-    if(direct&&items.length)button.textContent='读取店铺';
+    if(items.length)button.textContent='读取店铺';
   }
   clip.onpaste=e=>{
     if(working||!e.clipboardData)return;
@@ -485,7 +483,6 @@ function shopDialog(url = '', dest = 'want') {
     }finally{el.value='';if(!signal.aborted)lock(false)}
   };
   button.onclick = async () => {
-    if(!direct)return;
     const v = parseShop(urlField.value);
     if (!v) {
       msg.textContent = '请复制作者的店铺首页网址，例如 https://example.booth.pm/ 。';
@@ -505,7 +502,7 @@ function shopDialog(url = '', dest = 'want') {
         if (i) await delay(800);
         if(current.signal.aborted)throw Error('已停止读取。');
         msg.textContent = '正在读取第 ' + next + ' 页… 已找到 ' + items.length + ' 件新商品';
-        const data = await localReader('/shop/' + slug + '/' + next, current.signal);
+        const data = await (script?localReader:relayReader)('/shop/' + slug + '/' + next, current.signal);
         if(current.signal.aborted)throw Error('已停止读取。');
         if (!Array.isArray(data?.list)) throw Error('未能识别店铺目录。');
         includeShop(data);
@@ -545,7 +542,7 @@ function shopDialog(url = '', dest = 'want') {
   bring.onclick = async () => {
     const selection = items.filter((i) => i.box.checked);
     if (!selection.length || working) return;
-    const mode=direct?importEngine():'';
+    const mode=importEngine();
     const issue=missingEngine(mode);
     if(issue)return toast(issue);
     if(mode==='local')prepareNative().catch(()=>{});

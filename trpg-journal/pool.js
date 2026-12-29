@@ -245,15 +245,18 @@ function poolDialog(rows){
     versionPicker(items[i],id('versions'+i),id('jp'+i),update);
   }
   items.forEach((x,i)=>showOptions(i));
-  const direct=installed()&&document.documentElement.dataset.boothVariants==='1';
   const readPrices=id('readPrices');
-  if(!direct){
+  const filePrices=document.createElement('button');
+  filePrices.type='button';
+  filePrices.className='link';
+  filePrices.textContent='从文件更新';
+  readPrices.after(filePrices);
+  {
     const files=document.createElement('input');
     files.type='file';files.hidden=true;files.multiple=true;
     files.accept='.html,.htm,.mht,.mhtml,.json';
-    readPrices.after(files);
-    readPrices.textContent='从文件更新价格';
-    readPrices.onclick=()=>{
+    filePrices.after(files);
+    filePrices.onclick=()=>{
       if(!items.some((x,i)=>checks[i].checked&&x.booth))return toast('请勾选带 BOOTH 号的模组');
       files.click();
     };
@@ -262,7 +265,7 @@ function poolDialog(rows){
       if(!selection.length)return;
       files.value='';
       let count=0;
-      readPrices.disabled=true;
+      filePrices.disabled=readPrices.disabled=true;
       try{
         for(const file of selection){
           if(controller.signal.aborted)return;
@@ -279,7 +282,7 @@ function poolDialog(rows){
         }
         info.textContent=count?'已匹配 '+count+' 条，请核对版本与价格。':'请选择与勾选编号相符的商品网页或 JSON。';
         update();
-      }finally{readPrices.disabled=false}
+      }finally{filePrices.disabled=readPrices.disabled=false}
     };
   }
   id('markAll').onclick=()=>{checks.forEach(b=>b.checked=true);update()};
@@ -294,7 +297,7 @@ function poolDialog(rows){
       toast('已更新 '+changed.length+' 个模组');
     }catch(e){fail(e)}
   };
-  if(direct)readPrices.onclick=async e=>{
+  readPrices.onclick=async e=>{
     const groups=new Map();
     items.forEach((x,i)=>{
       if(!checks[i].checked||!x.booth)return;
@@ -303,7 +306,7 @@ function poolDialog(rows){
     });
     if(!groups.size)return toast('请勾选带 BOOTH 号的模组');
     const button=e.currentTarget,saveBtn=id('savePrices'),signal=controller.signal;
-    const controls=[button,copy,saveBtn,id('markAll'),id('clearAll'),...checks].filter(Boolean);
+    const controls=[button,filePrices,copy,saveBtn,id('markAll'),id('clearAll'),...checks].filter(Boolean);
     let done=0, withOptions=0, failed=0, reason='';
     controls.forEach(el=>el.disabled=true);
     try{

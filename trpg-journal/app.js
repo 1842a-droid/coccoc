@@ -1098,5 +1098,14 @@ initCatalog();
 // Retire the previous optional endpoint without touching journal data.
 try { localStorage.removeItem('interlude:booth-relay') } catch {}
 if(location.hash.startsWith('#booth-reader='))history.replaceState(null,'',location.pathname+location.search);
-boot();
+boot().then(()=>{
+  const item=location.hash.match(/^#booth=(?:([a-z0-9-]{1,63})\/)?([1-9]\d{0,9})$/);
+  if(!item||box.open||id('quick').disabled)return;
+  history.replaceState(null,'',location.pathname+location.search);
+  id('quick').click();
+  const input=id('fbooth');
+  input.value=item[1]&&validShop(item[1])?'https://'+item[1]+'.booth.pm/items/'+item[2]:item[2];
+  input.dispatchEvent(new Event('input'));
+  id('getItem').focus();
+});
 
