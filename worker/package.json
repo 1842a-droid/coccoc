@@ -1,8 +1,0 @@
-{
-  "name": "coccoc-booth",
-  "version": "1.0.0",
-  "private": true,
-  "type": "module",
-  "scripts": { "deploy": "wrangler deploy" },
-  "devDependencies": { "wrangler": "^4.60.0" }
-}

@@ -215,8 +215,6 @@ function poolDialog(rows){
       ${input('sp'+i,r.spll,'SPLL 号','aria-label="SPLL 号"')}<div class="versionPicker" id="versions${i}" hidden></div></div>`).join('')}</div>
     <div class="between poolFoot"><span id="poolMsg" class="sub" role="status">多版本请先选一项，也可手动填价。</span>
     ${onlineView||examples?'':'<button class="link" id="savePrices">保存价格与编号</button>'}</div>
-    <div class="sub" id="poolReaderHelp" hidden><button class="link" id="poolConnect">连接 BOOTH 服务 · 免油猴</button> 或
-      <a class="linkout" href="./booth-reader.user.js" target="_blank" rel="noopener">安装或更新脚本 ↗</a> 后刷新手记。</div>
     <div class="two">${field('100 日元折合人民币（元）',input('rate',previous.rate,'填写实际汇率','inputmode="decimal"'))}
     ${field('均摊人数（含自己）',input('riders',previous.count||2,'','type="number" min="1" step="1"'))}</div>
     <div class="note" id="poolTotal" role="status"></div>
@@ -247,11 +245,43 @@ function poolDialog(rows){
     versionPicker(items[i],id('versions'+i),id('jp'+i),update);
   }
   items.forEach((x,i)=>showOptions(i));
-  const ready=()=>!!boothRelay||(installed()&&document.documentElement.dataset.boothVariants==='1');
-  id('poolConnect').onclick=()=>openReaderSettings(boothRelay,controller.signal);
-  document.addEventListener('interlude:booth-change',()=>{help.hidden=ready()||!items.some(x=>x.booth)},{signal:controller.signal});
-  const help=id('poolReaderHelp');
-  help.hidden=ready()||!items.some(x=>x.booth);
+  const direct=installed()&&document.documentElement.dataset.boothVariants==='1';
+  const readPrices=id('readPrices');
+  if(!direct){
+    const files=document.createElement('input');
+    files.type='file';files.hidden=true;files.multiple=true;
+    files.accept='.html,.htm,.mht,.mhtml,.json';
+    readPrices.after(files);
+    readPrices.textContent='从文件更新价格';
+    readPrices.onclick=()=>{
+      if(!items.some((x,i)=>checks[i].checked&&x.booth))return toast('请勾选带 BOOTH 号的模组');
+      files.click();
+    };
+    files.onchange=async()=>{
+      const selection=Array.from(files.files);
+      if(!selection.length)return;
+      files.value='';
+      let count=0;
+      readPrices.disabled=true;
+      try{
+        for(const file of selection){
+          if(controller.signal.aborted)return;
+          let p;
+          try{p=await readItemFile(file)}catch{continue}
+          if(controller.signal.aborted)return;
+          items.forEach((row,i)=>{
+            if(!checks[i].checked||row.booth!==p.id||(!p.variants.length&&!p.price&&!p.spll))return;
+            refreshVersions(row,p);
+            if(!row.spll&&p.spll)id('sp'+i).value=p.spll;
+            showOptions(i);
+            count++;
+          });
+        }
+        info.textContent=count?'已匹配 '+count+' 条，请核对版本与价格。':'请选择与勾选编号相符的商品网页或 JSON。';
+        update();
+      }finally{readPrices.disabled=false}
+    };
+  }
   id('markAll').onclick=()=>{checks.forEach(b=>b.checked=true);update()};
   id('clearAll').onclick=()=>{checks.forEach(b=>b.checked=false);update()};
   if(id('savePrices'))id('savePrices').onclick=async()=>{
@@ -264,7 +294,7 @@ function poolDialog(rows){
       toast('已更新 '+changed.length+' 个模组');
     }catch(e){fail(e)}
   };
-  id('readPrices').onclick=async e=>{
+  if(direct)readPrices.onclick=async e=>{
     const groups=new Map();
     items.forEach((x,i)=>{
       if(!checks[i].checked||!x.booth)return;
@@ -272,7 +302,6 @@ function poolDialog(rows){
       groups.get(x.booth).push(i);
     });
     if(!groups.size)return toast('请勾选带 BOOTH 号的模组');
-    if(!ready()){help.hidden=false;return}
     const button=e.currentTarget,saveBtn=id('savePrices'),signal=controller.signal;
     const controls=[button,copy,saveBtn,id('markAll'),id('clearAll'),...checks].filter(Boolean);
     let done=0, withOptions=0, failed=0, reason='';

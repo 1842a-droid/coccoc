@@ -105,102 +105,13 @@ function matchesRecord(no, skip) {
   return libraryRows().find((x) => x.booth === no && x.id !== skip);
 }
 function installed() {
-  return !!boothRelay || document.documentElement.dataset.boothReader === '1';
-}
-function readerV2() {
-  return !!boothRelay || document.documentElement.dataset.boothReaderProtocol === '2';
-}
-const notRunning = '请先连接 BOOTH 读取服务、安装读取脚本或使用手动导入。';
-function readerStatus() {
-  return (
-    '<div id="readerBar" class="sub" role="status"><span id="connection"></span>' +
-    '<a hidden id="readerUpdate" class="linkout" href="./booth-reader.user.js" target="_blank" rel="noopener">更新读取脚本 ↗</a>' +
-    '<button type="button" class="link" id="readerSetup">导入设置</button><span id="readerProgress" hidden></span>' +
-    '<button type="button" class="link" id="checkReader">重新检测</button></div>' +
-    '<details id="readerHelp"><summary>其他方式 · 油猴脚本</summary><div class="sub">' +
-    '请在打开手记的浏览器里确认「幕间手记 · BOOTH 读取」已启用。脚本只在手记页运行，商品页无需启用。<br>' +
-    '电脑 Chrome 或 Edge 请打开扩展管理 → Tampermonkey → 详情，开启「允许用户脚本」，并允许扩展访问 1842a-droid.github.io。' +
-    '找不到开关可查看<a target="_blank" rel="noopener" href="https://www.tampermonkey.net/faq.php?locale=zh_CN&amp;q=Q209">油猴权限说明 ↗</a>。保存正在编辑的内容后刷新手记。<br>' +
-    '首次使用可先装脚本管理器（如 <a target="_blank" rel="noopener" href="https://addons.mozilla.org/zh-CN/firefox/addon/tampermonkey/">Firefox 版 Tampermonkey</a>），再<a class="linkout" href="./booth-reader.user.js" target="_blank" rel="noopener">安装读取脚本 ↗</a>。' +
-    '</div></details>'
-  );
-}
-function monitorReader(controller) {
-  const help = id('readerHelp'),
-    status = id('connection'),
-    check = id('checkReader');
-  function update() {
-    const ready = installed();
-    const { boothReader, boothReaderVersion } = document.documentElement.dataset;
-    status.textContent = boothRelay ? '已配置 BOOTH 读取服务' : ready
-      ? '读取脚本已连接 · v' + (boothReaderVersion || '1.0.0')
-      : boothReader === 'no-api'
-        ? '脚本已运行，但没有联网权限'
-        : '未连接 BOOTH 读取服务';
-    const variantsReady=!!boothRelay||document.documentElement.dataset.boothVariants==='1';
-    id('readerUpdate').hidden = !ready || variantsReady;
-    if(ready&&!variantsReady)status.textContent+=' · 读取版本请更新至 v1.3.0';
-    check.hidden = help.hidden = ready;
-    id('readerSetup').textContent=ready?'导入设置':'连接服务 · 免油猴';
-    if (ready) {
-      help.open = false;
-      const hint = id('boothHint');
-      if (hint?.textContent === notRunning) hint.textContent = '';
-    }
-  }
-  id('readerSetup').onclick=()=>openReaderSettings(boothRelay,controller.signal);
-  document.addEventListener('interlude:booth-change',update,{signal:controller.signal});
-  check.onclick = () => {
-    update();
-    if (!installed()) help.open = true;
-  };
-  const observer = new MutationObserver(update);
-  observer.observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: [
-      'data-booth-reader',
-      'data-booth-reader-protocol',
-      'data-booth-reader-version',
-      'data-booth-variants',
-    ],
-  });
-  controller.signal.addEventListener('abort', () => observer.disconnect(), { once: true });
-  update();
-}
-const scriptReaders=new WeakSet();
-async function fetchReader(path, signal) {
-  if(boothRelay){
-    const ds=document.documentElement.dataset;
-    const shop=path.startsWith('/shop/');
-    const canRead=ds.boothReader==='1'&&ds.boothReaderProtocol==='2'&&(shop?ds.boothShop:ds.boothVariants)==='1';
-    if(!canRead)return relayReader(path,signal);
-    if(shop) {
-      const status=id('connection');
-      if(status)status.textContent='已检测到本机读取脚本，正在直接读取店铺';
-      try{return await localReader(path,signal)}
-      catch(e){
-        if(signal?.aborted)throw e;
-        if(status)status.textContent='本机脚本未能读取店铺，已切换到云端';
-        return relayReader(path,signal);
-      }
-    }
-    if(!scriptReaders.has(signal)){
-      try{return await relayReader(path,signal)}
-      catch(e){
-        if(signal?.aborted||e.status===404||e.status===429)throw e;
-        if(signal)scriptReaders.add(signal);
-      }
-    }
-    const status=id('connection');
-    if(status)status.textContent='云端读取失败，已切换至本机脚本';
-  }
-  return localReader(path,signal);
+  return document.documentElement.dataset.boothReader === '1';
 }
 async function localReader(path,signal){
-  if(document.documentElement.dataset.boothReader!=='1')throw Error(notRunning);
+  if(document.documentElement.dataset.boothReader!=='1')throw Error('请粘贴商品页内容或选择本地文件。');
   if (signal?.aborted) throw Error('已取消');
   const key = crypto.randomUUID(),
-    modern = readerV2(),
+    modern = document.documentElement.dataset.boothReaderProtocol === '2',
     progress = id('readerProgress');
   const data = await new Promise((resolve, reject) => {
     let timer;
@@ -257,7 +168,7 @@ async function localReader(path,signal){
       );
     } else {
       window.addEventListener('message', onmsg);
-      arm(30000, '旧版脚本未返回结果。请点击「更新读取脚本」，在油猴中确认更新后刷新手记。');
+      arm(30000, '读取超时，请复制页面内容导入。');
       window.postMessage({ kind: 'interlude-request', path, key }, location.origin);
     }
   });
@@ -368,8 +279,102 @@ function fromContent(raw) {
   product.fromFile = true;
   return product;
 }
+function itemLocale(value){
+  const lang=String(value).match(/booth\.pm\/(ja|en|ko|zh-cn|zh-tw|zh-hans|zh-hant)\/items\//i)?.[1];
+  return lang?.toLowerCase()||'ja';
+}
+
+// Plain-text clipboards often lose every URL, including the current page's.
+// Use the number already in the form. Pair each price with its own sale row.
+function copiedProductText(text,heading=''){
+  const lines=String(text).split(/\r?\n/).map(s=>s.replace(/^[•●\s]+/,'').trim()).filter(Boolean);
+  const norm=s=>String(s||'').normalize('NFKC').replace(/\s+/g,' ').trim();
+  const delivery=/^(?:ダウンロード商品|下载商品|下載商品|数字商品|數位商品|Digital(?: Goods| Product)?|Download(?:able)?(?: Product| Item)?|自宅から発送|倉庫から発送|实物商品|實體商品|다운로드 상품)$/i;
+  const button=/^(?:[¥￥]|https?:|[（(]?\d+(?:[.,]\d+)?\s*[kmg]b|無料ダウンロード|ギフトとして贈る|「ギフトとして贈る」とは|カートに入れる|ダウンロード|加入购物车|添加到购物车|購物車|加入購物車|赠送礼物|免费(?:下载|下載)|作为礼物|作為禮物|加关注|关注|フォロー|Add to Cart|Gift|Free Download|Sign in|Log in|ログイン|売り切れ|在庫なし)|\.(?:zip|rar|pdf|7z|png|jpg|txt)(?:\s|$)/i;
+  const footer=/^(?:商品公開日時|商品の発送について|タグ|この作品をシェア|この商品をシェア|このショップの他の商品|この商品を見た人|あんしんBOOTHパック|商品发布时间|商品公開時間|此商店的其他商品|标签|標籤|猜你喜欢|Related items|Tags$|更多商品|BOOTH Apps|プライバシーポリシー)/i;
+  const prices=[];
+  for(let i=0;i<lines.length&&i<350;i++){
+    const l=norm(lines[i]);
+    if(footer.test(l))break;
+    if(!/^(?:¥\s*[\d,]+|[\d,]+\s*円|JPY\s*[\d,]+|無料|免费|Free)$/i.test(l))continue;
+    const price=yen(l);
+    if(price!==null)prices.push({i,price});
+  }
+  const first=prices[0]?.i??Math.min(30,lines.length);
+  let t=heading?lines.findIndex(l=>norm(l)===norm(heading)):-1;
+  if(t<0) t=lines.slice(0,first).findIndex(l=>/SPLL\s*[:#]?\s*[a-z]?\d+|CoC\s*[67]?|TRPG|シナリオ|クトゥルフ|マダミス/i.test(norm(l))&&!button.test(norm(l)));
+  if(t<0&&first>=2&&prices.length)t=first-(delivery.test(norm(lines[first-1]))?3:2);
+  const title=heading||lines[t]||'';
+  const store=t>0&&!button.test(norm(lines[t-1]))?lines[t-1]:'';
+  const variants=[];
+  let end=t;
+  for(const {i,price} of prices){
+    if(i<=t)continue;
+    const hasType=delivery.test(norm(lines[i-1]));
+    const at=i-(hasType?2:1);
+    const label=lines[at]||'';
+    if(variants.length&&(!hasType||i-end>30))break;
+    if(hasType&&at>end&&label.length<250&&!button.test(norm(label))&&norm(label)!==norm(title))
+      variants.push({name:label,price});
+    end=i;
+  }
+  const desc=[];
+  if(end>t&&t>=0){
+    for(const line of lines.slice(end+1)){
+      if(footer.test(line))break;
+      if(button.test(line)||delivery.test(line)||/^(?:[+♡♥]|[0-9,]+|お気に入り|シェア|分享|收藏)$/.test(line))continue;
+      desc.push(line);
+      if(desc.length>=240)break;
+    }
+  }
+  return {title,shop:store,variants,price:prices.length===1?yenLabel(prices[0].price):'',
+    summary:desc.join('\n').slice(0,16000),hasPrice:prices.length>0};
+}
+function copiedProduct(text,html,expected){
+  if(text.length+html.length>12*1024*1024)throw Error('复制内容太大，请选择保存的商品网页。');
+  if(/^\s*[{]/.test(text)||/^\s*(?:<!doctype|<html|<head)/i.test(text))return fromContent(text);
+  const template=document.createElement('template');
+  template.innerHTML=html;
+  const root=template.content;
+  root.querySelectorAll('script,style,form input,nav,footer').forEach(el=>el.remove());
+  const heading=root.querySelector('.item-name,.item__name')||
+    Array.from(root.querySelectorAll('h2')).find(h=>!h.closest('section.shop__text'));
+  const title=heading?.textContent.trim()||'';
+  const data=copiedProductText(text,title);
+  if(!data.title||(!data.hasPrice&&!root.querySelector('section.shop__text'))||
+    /R[- ]?18\b/i.test(data.title)||/^(?:年齢確認|年龄确认|ログイン|[¥￥])/i.test(data.title))
+    throw Error('没有识别到公开商品。请在商品页全选复制，或复制商品 JSON。');
+  const pictures=[],seen=new Set();
+  let number=parseNo(root.querySelector('link[rel="canonical"]')?.getAttribute('href')||root.querySelector('[property="og:url"]')?.content||'');
+  for(const a of root.querySelectorAll('img[src],a[href]')){
+    const src=a.getAttribute('src')||a.getAttribute('href')||'';
+    const m=src.match(/^https:\/\/booth\.pximg\.net\/[\w./-]+\/i\/([1-9]\d{0,9})\/([\w.-]+\.(?:jpe?g|png|gif|webp))$/i);
+    if(!m)continue;
+    if(!number)number=m[1];
+    if(m[1]!==number||seen.has(m[2])||pictures.length>=40)continue;
+    seen.add(m[2]);pictures.push({thumb:src});
+  }
+  const no=number||expected;
+  if(!no)throw Error('手机没有复制到编号，请先输入 BOOTH 编号，再粘贴商品页。');
+  const author=Array.from(root.querySelectorAll('a[href]')).find(el=>
+    /^https:\/\/[a-z0-9-]+\.booth\.pm\/?(?:[?#].*)?$/i.test(el.getAttribute('href'))&&el.textContent.trim());
+  const parts=Array.from(root.querySelectorAll('section.shop__text')).slice(0,50).map(el=>{
+    const h=el.querySelector('h2'),label=h?.textContent.trim()||'';
+    h?.remove();
+    for(const br of el.querySelectorAll('br'))br.replaceWith('\n');
+    return {label,body:el.textContent.trim().slice(0,16000)};
+  }).filter(p=>p.body);
+  const versions=boothVariants({},root);
+  const p=readProduct({id:no,title:data.title.slice(0,350),shop:(author?.textContent.trim()||data.shop).slice(0,160),
+    shopId:parseShop(author?.getAttribute('href')),parts,summary:parts.length?'':data.summary,
+    price:data.price,variants:versions.length>=data.variants.length?versions:data.variants,images:pictures,
+    warning:'已从复制的页面提取，请核对编号、作者和版本价格。'});
+  p.fromFile=true;
+  p.fromCopy=true;
+  return p;
+}
 async function fetchItem(no, signal) {
-  let item = await fetchReader('/item/' + no, signal);
+  const item = await localReader('/item/' + no, signal);
   if (String(item.id) !== no || typeof item.title !== 'string') throw Error('商品数据不完整');
   return readProduct(item);
 }
@@ -386,7 +391,7 @@ function thumbHTML(p, i) {
 async function fetchArt(p, i, signal) {
   if (i < 0 || !p.images[i]) return '';
   if (p.images[i].data) return imageData(await (await fetch(p.images[i].data)).blob());
-  const file = await fetchReader('/item/' + p.id + '/image/' + i, signal);
+  const file = await localReader('/item/' + p.id + '/image/' + i, signal);
   if (!/^image\/(jpeg|webp|gif|png)$/.test(file.type) || file.size > 12 * 1024 * 1024)
     throw Error('封面文件不可用');
   return imageData(file);
@@ -423,7 +428,7 @@ function boothLocal(d) {
   if (!d || !parseNo(String(d.id)) || typeof d.name !== 'string' || d.is_adult || d.is_placeholder)
     throw Error('请选择公开的 BOOTH 商品 JSON。');
   return readProduct({
-    id: String(d.id),
+    id: parseNo(String(d.id)),
     title: d.name,
     shop: d.shop?.name || '',
     shopId: parseShop(d.shop?.url || ''),
@@ -442,7 +447,59 @@ function boothInput(x, paint, quick) {
     submit = id('submit');
   let cancel = new AbortController(),
     current = 0;
-  popupCleanup = () => cancel.abort();
+  let pending=null;
+  const stopPending=()=>{pending?.abort();pending=null};
+  popupCleanup = () => {stopPending();cancel.abort()};
+  const manual=id('manual'),rawText=id('rawText');
+  const visit=document.createElement('a');
+  visit.className='linkout';
+  visit.target='_blank';
+  visit.rel='noopener noreferrer';
+  visit.textContent='打开商品页 ↗';
+  visit.hidden=true;
+  const quickCopy=document.createElement('div');
+  quickCopy.className='sub';
+  quickCopy.hidden=true;
+  quickCopy.append(visit,' 打开后全选复制，回到这里直接粘贴到上面的输入框。');
+  hint.after(quickCopy);
+  const rawLink=id('rawLink');
+  function linkToItem(no){
+    visit.hidden=!installed();
+    go.textContent=installed()?'获取':parseShop(input.value)&&!no?'按店铺导入':'打开商品页 ↗';
+    quickCopy.hidden=!no||installed();
+    rawLink.hidden=!no;
+    if(!no)return;
+    visit.href='https://booth.pm/'+itemLocale(input.value)+'/items/'+no;
+    rawLink.href=visit.href+'.json';
+  }
+  function pasted(p){
+    const expected=parseNo(input.value);
+    if(expected&&p.id!==expected&&!confirm('复制的商品编号是 #'+p.id+'，和输入的 #'+expected+' 不同。要改用复制的商品吗？'))return;
+    current++;
+    stopPending();
+    go.disabled=false;
+    submit.disabled=submit.dataset.uploading==='1';
+    if(p.fromCopy&&id('autoStory')?.checked){
+      id('autoStory').checked=false;
+      p.warning+=' 核对简介后可手动翻译。';
+    }
+    fill(p);
+    rawText.value='';
+    manual.open=false;
+  }
+  function pasteItem(e){
+    const text=e.clipboardData?.getData('text/plain')||'';
+    const html=e.clipboardData?.getData('text/html')||'';
+    if(parseNo(text)||(parseShop(text)&&!text.includes('\n'))||(!text&&!html))return false;
+    if(!/[\r\n]|^\s*[{<]/.test(text)&&!html.includes('shop__text'))return false;
+    e.preventDefault();
+    try{pasted(copiedProduct(text,html,parseNo(input.value)))}
+    catch(err){
+      hint.textContent=err.message;
+      manual.open=true;
+    }
+    return true;
+  }
   const picker=id('entryVersions');
   function showVersions(no){
     picker.dataset.booth=no||'';
@@ -452,13 +509,13 @@ function boothInput(x, paint, quick) {
   function offline() {
     let n = parseNo(input.value);
     picker.hidden=!x.variants?.length||picker.dataset.booth!==n;
-    id('rawLink').hidden = !n;
-    id('rawLink').href = 'https://booth.pm/ja/items/' + n + '.json';
+    linkToItem(n);
     let dup = matchesRecord(n, x.id);
     hint.textContent = n && dup ? '已经记录过《' + dup.title + '》，仍可另记一次。' : '';
   }
   input.oninput = () => {
     current++;
+    stopPending();
     editor.halt();
     offline();
     area.replaceChildren();
@@ -466,7 +523,6 @@ function boothInput(x, paint, quick) {
     submit.disabled = false;
   };
   offline();
-  monitorReader(cancel);
   const editor=storyEditor(x,cancel.signal,quick);
   function fill(p) {
     const v = draftOf(p),
@@ -482,6 +538,8 @@ function boothInput(x, paint, quick) {
       paint();
     }
     input.value = p.id;
+    linkToItem(p.id);
+    quickCopy.hidden=true;
     x.shop = p.shop || '';
     x.shopId = p.shopId || '';
     for (let k of [
@@ -538,9 +596,22 @@ function boothInput(x, paint, quick) {
       submit.disabled = true;
       go.disabled = true;
       const photo = id('photoState');
-      photo.textContent = '读取封面…';
+      photo.textContent = '已填入资料，正在读取封面… ';
+      const skip=document.createElement('button');
+      skip.className='link';
+      skip.type='button';
+      skip.textContent='跳过封面';
+      skip.onclick=()=>{
+        current++;
+        stopPending();
+        photo.textContent='已跳过封面，可保存资料。';
+        go.disabled=false;
+        submit.disabled=submit.dataset.translating==='1'||submit.dataset.uploading==='1';
+      };
+      photo.append(skip);
+      if(!pending)pending=new AbortController();
       try {
-        let data = await fetchArt(p, i, cancel.signal);
+        let data = await fetchArt(p, i, pending.signal);
         if (seq !== current || !area.isConnected) return;
         x.image = data;
         paint();
@@ -581,19 +652,27 @@ function boothInput(x, paint, quick) {
       hint.textContent = '请输入商品编号或完整的 BOOTH 商品链接。';
       return;
     }
+    if(!installed()){
+      linkToItem(no);
+      window.open(visit.href,'_blank','noopener,noreferrer');
+      return;
+    }
     editor.halt();
+    stopPending();
+    pending=new AbortController();
+    linkToItem(no);
     let seq = ++current;
     go.disabled = true;
     submit.disabled = true;
     hint.textContent = '正在读取 #' + no + ' …';
     let p;
     try {
-      p = await fetchItem(no, cancel.signal);
+      p = await fetchItem(no, pending.signal);
     } catch (e) {
       if (area.isConnected && seq === current) {
-        hint.textContent = e.message;
-        if (!installed()) {id('manual').open=true;id('readerSetup').focus()}
-        else if (readerV2()) id('manual').open = true;
+        hint.textContent=e.message;
+        quickCopy.hidden=false;
+        visit.hidden=false;
       }
     }
     if (!area.isConnected || seq !== current) return;
@@ -601,7 +680,9 @@ function boothInput(x, paint, quick) {
     submit.disabled = false;
     if (p) fill(p);
   };
-  input.onpaste = () => {
+  rawText.onpaste=pasteItem;
+  input.onpaste = e => {
+    if(pasteItem(e))return;
     if (installed())
       setTimeout(() => {
         if (area.isConnected && parseNo(input.value) && !x.image && !id('ftitle').value) go.click();
@@ -615,37 +696,41 @@ function boothInput(x, paint, quick) {
   };
   id('pasteData').onclick = () => {
     try {
-      let p = fromContent(id('rawText').value);
-      fill(p);
-      id('manual').open = false;
-    } catch {
-      toast('请粘贴完整的 BOOTH 商品 JSON 或网页源码。');
+      pasted(copiedProduct(rawText.value,'',parseNo(input.value)));
+    } catch (err) {
+      toast(err.message||'请粘贴公开商品页面、完整 JSON 或 HTML。');
     }
   };
   id('localFile').onchange = async (e) => {
     let f = e.target.files[0];
     if (!f) return;
     try {
-      fill(fromContent(await f.text()));
-      id('manual').open = false;
+      const data=await readItemFile(f);
+      if(area.isConnected)pasted(data);
     } catch {
       toast('请选 BOOTH 商品页 HTML、MHTML 或 JSON。');
     }
   };
 }
+async function readItemFile(file){
+  if(!file||file.size>32*1024*1024)throw Error('单个商品网页不能超过 32 MB。');
+  return fromContent(await file.text());
+}
 function batchDialog(dest = 'played') {
+  const links=installed();
   modal(
     '批量导入 BOOTH',
     '<div class="stack">' +
-      readerStatus() +
+      '<span class="sub" id="readerProgress" role="status" hidden></span>' +
       destinationField('batchDest', dest) + translationField() +
-      '<p class="sub">每行一条链接或编号，最多 20 条。自动跳过重复编号，默认取第一张图。导入后均为仅本机记录，实际跑团日期与用时留空。</p><textarea rows="5" id="batchText" placeholder="https://booth.pm/ja/items/…"></textarea><div class="between">' +
+      (links?'<p class="sub">每行一条商品链接或编号，最多 20 条。自动跳过重复编号。</p><textarea rows="5" id="batchText" placeholder="https://booth.pm/ja/items/…"></textarea>':
+        '<p class="sub">可多选保存的商品网页或 JSON，最多 20 个。自动跳过重复编号。带有内嵌图片的网页可以同时导入封面。</p><input id="batchFiles" type="file" multiple accept=".json,.html,.htm,.mhtml,.mht" aria-label="选择商品文件">')+
+      '<div class="between">'+
       check('batchPics', '一并保存封面', true) +
       '<button id="runBatch">获取资料</button></div><div id="results" class="stack"></div><div class="between"><span class="sub" id="bState"></span><button class="primary" id="applyBatch" disabled>导入所选</button></div></div>',
   );
   let controller = new AbortController();
   popupCleanup = () => controller.abort();
-  monitorReader(controller);
   bindTranslation(controller.signal);
   let signal = controller.signal,
     saveBtn = id('applyBatch'),
@@ -654,14 +739,10 @@ function batchDialog(dest = 'played') {
     status = id('bState'),
     drafts = [];
   run.onclick = async () => {
-    let lines = id('batchText')
+    const lines = links?id('batchText')
       .value.split(/[，,\s]+/)
-      .filter(Boolean);
-    if (!lines.length || lines.length > 20) return toast('请填写 1 到 20 条链接或编号。');
-    if (!installed()) {
-      id('readerSetup').click();
-      return;
-    }
+      .filter(Boolean):Array.from(id('batchFiles').files);
+    if (!lines.length || lines.length > 20) return toast(links?'请填写 1 到 20 条链接或编号。':'请选择 1 到 20 个商品文件。');
     const withArt = id('batchPics').checked, mode=importEngine();
     const issue=missingEngine(mode);
     if(issue)return toast(issue);
@@ -674,23 +755,33 @@ function batchDialog(dest = 'played') {
     let seen = new Set(libraryRows().map((r) => r.booth));
     for (let [i, s] of lines.entries()) {
       if (signal.aborted) return;
-      let n = parseNo(s),
+      let n = links?parseNo(s):'', product,
         row = document.createElement('div');
       row.className = 'sub';
       boxlist.append(row);
       status.textContent = i + 1 + ' / ' + lines.length;
+      if(!links){
+        try{
+          product=await readItemFile(s);
+          if(signal.aborted)return;
+          n=product.id;
+        }catch{
+          row.textContent=s.name+' · 未识别到商品资料';
+          continue;
+        }
+      }
       if (!n || seen.has(n)) {
-        row.textContent = n ? '#' + n + ' · 重复，已跳过' : s.slice(0, 36) + ' · 链接有误';
+        row.textContent = n ? '#' + n + ' · 重复，已跳过' : String(s).slice(0, 36) + ' · 链接有误';
         continue;
       }
       seen.add(n);
       row.textContent = '#' + n + ' · 读取中…';
       try {
-        let p = await fetchItem(n, signal),
+        let p = product || await fetchItem(n, signal),
           x = draftOf(p, i),
           warn = p.warning ? ' · 仅基本资料' : '';
         if (signal.aborted) return;
-        if (withArt && p.images.length)
+        if (withArt && p.images.length && (links||p.images[0].data))
           try {
             x.image = await fetchArt(p, 0, signal);
           } catch {

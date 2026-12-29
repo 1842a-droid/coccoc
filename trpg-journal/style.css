@@ -606,15 +606,6 @@ details {
 #fetchArea .sub {
   margin: 0;
 }
-#readerBar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-#readerBar a {
-  white-space: nowrap;
-}
 .field > span {
   font-size: 14px;
 }
@@ -707,9 +698,6 @@ details {
 }
 #catalog .between b {
   overflow-wrap: anywhere;
-}
-#readerBar {
-  gap: 7px;
 }
 .formEnd {
   flex-wrap: wrap;
@@ -1226,14 +1214,6 @@ summary{color:var(--soft);font-weight:600}
   .storyTools .link{font-size:13px}
 }
 
-#relayPanel{width:min(490px,94%)}
-#relayPanel p{margin:0}
-#relayPanel .translatorFoot{flex-shrink:0}
-#relayPanel details .sub{margin-top:10px}
-#relayPanel #relayMessage:not(:empty){color:var(--p)}
-#readerBar{flex-wrap:wrap;align-items:center;gap:4px 12px}
-#readerBar .link{padding:0;min-height:28px}
-#configReader{justify-content:space-between}
 
 #manualShop .stack{padding-top:10px;gap:9px;min-width:0}
 #manualShop .sub{margin:0}

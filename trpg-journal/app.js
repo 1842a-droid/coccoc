@@ -586,13 +586,13 @@ function edit(src,quick=false) {
       input(
         'fbooth',
         x.booth,
-        '粘贴链接或输入编号',
+        '粘贴链接、编号或商品页内容',
         'autocomplete="off" aria-label="BOOTH 链接或编号"',
       ) +
       '<button type="button" id="getItem">获取</button></div><div class="sub" id="boothHint" role="status"></div><div id="fetchArea"></div>' +
       translationField() +
-      readerStatus() +
-      '<details id="manual"><summary>从文件或文本导入</summary><div class="stack"><p class="sub">选择保存的商品网页，或在下方粘贴商品 JSON。<a id="rawLink" class="linkout" target="_blank" rel="noopener" hidden>打开商品 JSON ↗</a></p><input type="file" id="localFile" accept=".json,.html,.htm,.mhtml,.mht"><textarea id="rawText" rows="2" placeholder="粘贴完整商品 JSON 或 HTML"></textarea><button type="button" id="pasteData">从内容提取</button></div></details></div>' +
+      '<span id="readerProgress" class="sub" hidden role="status"></span>' +
+      '<details id="manual"><summary>导入文件或 JSON</summary><div class="stack"><p class="sub">选择保存的商品网页，或粘贴页面内容、JSON 或 HTML。<a id="rawLink" class="linkout" target="_blank" rel="noopener" hidden>打开商品 JSON ↗</a></p><input type="file" id="localFile" accept=".json,.html,.htm,.mhtml,.mht"><textarea id="rawText" rows="2" placeholder="粘贴商品页内容、JSON 或 HTML"></textarea><button type="button" id="pasteData">从内容提取</button></div></details></div>' +
       '</details>'+
       f('title', '模组名称 *', '可填写中文译名', 'required') +
       f('creator', '模组作者', '默认使用 BOOTH 店铺名', 'list="knownCreators"') +
@@ -810,13 +810,11 @@ function cleanPrefs(p) {
   a.showDemo = p.showDemo !== false;
   return a;
 }
-id('readerSettings').onclick = () => openReaderSettings();
 id('translationSettings').onclick = () => openTranslationSettings();
 id('settings').onclick = () => {
   modal(
     '网站设置',
     '<form id="config" class="stack">' +
-      '<button type="button" class="between" id="configReader">BOOTH 导入设置<span class="sub">免油猴 ›</span></button>' +
       '<button type="button" class="between" id="configTranslation">翻译设置<span class="sub">' + esc(translatorLabel()) + ' ›</span></button>' +
       field('手记标题', input('setName', prefs.name, '幕间手记', 'maxlength="36" required')) +
       field(
@@ -859,7 +857,6 @@ id('settings').onclick = () => {
       check('demoCheck', '没有记录时预览虚构示例', prefs.showDemo) +
       '<p class="sub">标题、网站字体、强调色与默认视图会随公开文件一起导出。示例和长图排版偏好仅在本机保留。</p><button class="primary">保存设置</button></form>',
   );
-  id('configReader').onclick=()=>openReaderSettings();
   id('configTranslation').onclick=()=>openTranslationSettings(()=>{
     id('configTranslation').querySelector('span').textContent=translatorLabel()+' ›';
   });
@@ -1098,6 +1095,8 @@ async function boot() {
 }
 for (let b of $$('header button,aside button,.toolbar button')) b.disabled = true;
 initCatalog();
-boot().then(setupRelayLink);
-window.addEventListener("hashchange",setupRelayLink);
+// Retire the previous optional endpoint without touching journal data.
+try { localStorage.removeItem('interlude:booth-relay') } catch {}
+if(location.hash.startsWith('#booth-reader='))history.replaceState(null,'',location.pathname+location.search);
+boot();
 
