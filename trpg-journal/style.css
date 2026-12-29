@@ -55,7 +55,6 @@ button,
 .filter,
 .tools,
 footer,
-#demoBar,
 .search,
 .sort,
 .btn,
@@ -70,7 +69,6 @@ footer,
 .mast,
 .tools,
 footer,
-#demoBar,
 .modalHead {
   justify-content: space-between;
 }
@@ -1039,7 +1037,7 @@ h1{font-size:25px;line-height:1.5;letter-spacing:.025em}
 .list .cardEnd{grid-column:2;grid-row:2/4;border:none;flex-direction:column;align-items:flex-end;padding:0}
 .empty{grid-column:1/-1;text-align:center;display:grid;justify-items:center;gap:18px;padding:90px 0;color:var(--muted)}
 .empty svg{width:42px;height:42px}
-#demoBar,#counts,#notice{font-size:13px;color:var(--muted);margin-top:21px;justify-content:center}
+#counts,#notice{font-size:13px;color:var(--muted);margin-top:21px;justify-content:center}
 #notice{color:#bf5757}
 
 /* Sheets and responsive layout */
@@ -1133,7 +1131,6 @@ summary{color:var(--soft);font-weight:600}
   .list .byline small{font-size:11px}
   .list .stars{gap:1px}
   .list .stars svg{width:12px;height:12px}
-  #demoBar{flex-wrap:wrap}
   .shopUrl{gap:5px}.shopUrl button{padding-inline:7px}
   .productRow select,.bulkDest select{max-width:104px}
   #poolCount+.row{gap:4px;flex-wrap:wrap}

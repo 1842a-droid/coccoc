@@ -487,7 +487,6 @@ function draftOf(p, i = 0) {
     spll:p.spll,
     id: uid(),
     rating: 0,
-    shared: false,
     fav: false,
     date: '',
     image: '',

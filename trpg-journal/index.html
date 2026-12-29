@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="journal-version" content="62">
+<meta name="journal-version" content="63">
 <meta name="theme-color" content="#ffffff"><meta name="referrer" content="no-referrer">
 <title>幕间手记 · 模组库</title><link rel="icon" href="mark.svg">
 <script>
@@ -49,8 +49,8 @@ const journalBuild=Number(document.querySelector('meta[name="journal-version"]')
       }
     }catch{} // Offline use must not depend on this check.
   }
-  addEventListener('DOMContentLoaded',()=>{
-    if(!refreshing)check(true);
+  addEventListener('journal-ready',()=>{
+    if(!refreshing)requestAnimationFrame(()=>setTimeout(()=>check(true),0));
     document.addEventListener('visibilitychange',()=>check(false));
     addEventListener('pageshow',e=>{if(e.persisted)check(false)});
   },{once:true});
@@ -108,7 +108,6 @@ if(location.hash.startsWith('#booth-page=')){
 <div id="context" hidden></div>
 <div id="batchBar" hidden></div>
 <div id="cards"></div>
-<div id="demoBar" hidden><span></span><button class="link" id="hideDemo">隐藏示例</button></div>
 <footer id="counts"></footer>
 </main>
 <dialog id="box"><div class="modalHead"><h2></h2><button data-icon="x" id="close" class="icon" aria-label="关闭"></button></div><div id="body"></div></dialog>

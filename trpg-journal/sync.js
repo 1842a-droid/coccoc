@@ -3,7 +3,7 @@
 const syncLimit=128*1024*1024;
 function syncSnapshot(){
   return {format:'interlude-1',folders:checkTree(folders),labels:validStars(labels),
-    authorStars:validStars(authorStars),authorNotes:validNotes(authorNotes),records:local.filter(r=>!r.demo).map(r=>({...normalize(r),shared:false}))};
+    authorStars:validStars(authorStars),authorNotes:validNotes(authorNotes),records:local.filter(r=>!r.demo).map(r=>normalize(r))};
 }
 const syncModes={
   newer:['较新优先','新增缺少的记录，同一条记录保留较新版。时间相同但内容不同的，手动选择。'],
@@ -32,7 +32,6 @@ function compareSnapshot(data,mode='newer'){
     const prev=known.get(raw.id);
     if(!mirror&&((prev&&mode==='missing')||(deletions.has(raw.id)&&!source))){counts.skip++;continue}
     const r=normalize(raw,tree);
-    r.shared=prev?.shared===true;
     if(prev&&mode==='newer'){
       if(r.updated<prev.updated){counts.skip++;continue}
       if(prev.image&&!r.image&&!r.design)r.image=prev.image;
@@ -75,14 +74,8 @@ async function applySnapshot(plan,chosen){
   const next={...plan.meta,
     local:mirror?Array.from(plan.seen,k=>changed.get(k)||kept.get(k)):mergeLocal(changes),
     removed:removed.filter(k=>!(mirror?plan.seen:changed).has(k))};
-  // Prevent a previously edited public record resurfacing when its local copy is removed.
-  if(mirror){
-    const publicIds=new Set(published.map(x=>x.id));
-    next.removed=unique([...next.removed,...plan.deleted.filter(x=>publicIds.has(x.id)).map(x=>x.id)]);
-  }
   await write({...next,preSync:{local,folders,labels,authorStars,authorNotes,removed}});
   ({local,folders,labels,authorStars,authorNotes,removed}=next);
-  onlineView=false;
   return changes.length;
 }
 // Compact repeated browser SDP syntax only. Keep unpredictable values and

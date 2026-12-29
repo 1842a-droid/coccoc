@@ -66,17 +66,12 @@ const defaults = {
   accent: '#7355b8',
   titleFont: 1,
   bodyFont: 0,
-  showDemo: true,
 };
 let prefs = { ...defaults },
   db,
   local = [],
-  published = [],
   removed = [],
-  pubOK = false,
   filter = 'all',
-  examples = false,
-  onlineView = false,
   posterPrefs = {},
   popupCleanup = null;
 const box = id('box'),
@@ -160,7 +155,6 @@ function normalize(x,treeData=folders) {
   r.tags = tagsOf(r.tags).join(' · ');
   r.spll = r.spll.replace(/^splle?\s*[:：#]?\s*/i,'') || detectSPLL(r.original+' '+r.title+' '+r.story);
   r.updated = Number.isFinite(x.updated)?x.updated:Number(x.added)||Date.parse(r.date)||0;
-  r.shared = !isShelf(x.shelf) && x.shared===true;
   r.creator = r.creator || r.shop;
   if (!validShop(r.shopId)) r.shopId = '';
   r.rating =
@@ -207,16 +201,12 @@ function records() {
   return libraryRows();
 }
 function libraryRows() {
-  const map = new Map(published.map((x) => [x.id, x]));
-  for (let k of removed) map.delete(k);
-  for (let x of local) map.set(x.id, x);
-  return [...map.values()];
+  return [...new Map(local.map(x => [x.id, x])).values()];
 }
 async function save(next, del = removed) {
   await write({ local: next, removed: del });
   local = next;
   removed = del;
-  onlineView = false;
   render();
 }
 function saveOne(x) {
@@ -288,7 +278,7 @@ function coverHTML(x) {
     : '<canvas class="cover" width="900" height="494" aria-hidden="true"></canvas>';
 }
 function scope() {
-  return onlineView ? published : records();
+  return records();
 }
 function sorted(arr) {
   return [...arr].sort((a, b) => {
@@ -306,16 +296,12 @@ function sorted(arr) {
 }
 let coverObserver;
 function render() {
-  examples=false;
   const all=scope(), rows=shown();
   for(const k of selected)if(!all.some(x=>x.id===k))selected.delete(k);
   const hours=all.reduce((n,x)=>n+(Number(x.hours)||0),0);
   id('journalName').textContent=prefs.name;
   id('counts').textContent=`${all.length} 个模组　·　${+hours.toFixed(1)} 小时`;
   renderRail(rows);
-  id('demoBar').hidden = !onlineView;
-  $('#demoBar span').textContent = '访客视图 · 仅显示已上传的公开记录';
-  id('hideDemo').textContent = '返回本机';
   for (let v of ['grid', 'list']) id(v).classList.toggle('active', prefs.view === v);
   const cards = id('cards');
   coverObserver?.disconnect();
@@ -347,7 +333,7 @@ function render() {
       <button class="heart ${x.fav?'on':''}" aria-label="${x.fav?'取消收藏':'收藏'}">${icon('heart',x.fav)}</button>
       </div><div class="cardBody">
       <div class="nameRow"><h3 title="${esc(x.title)}">${esc(x.title)}</h3>
-      ${!onlineView&&!x.demo?`<button class="icon quickEdit" title="编辑模组" aria-label="编辑 ${esc(x.title)}">${icon('pen')}</button>`:''}</div>
+      ${!x.demo?`<button class="icon quickEdit" title="编辑模组" aria-label="编辑 ${esc(x.title)}">${icon('pen')}</button>`:''}</div>
       <div class="byline">${creatorLine(x)}<small>${esc([x.system,x.players].filter(Boolean).join(' · '))}</small></div>
       <div class="pills">${x.groups.filter(folder).map(k=>`<button data-group="${k}" style="--tint:${folder(k).color}">${esc(groupName(k))}</button>`).join('')}${pills.map(t=>`<button data-label="${esc(t)}"># ${esc(t)}</button>`).join('')}</div>
       <p class="summary">${esc(x.review||x.story||x.buyNote||'')}</p>
@@ -372,7 +358,6 @@ function render() {
     c.querySelector('a')?.addEventListener('click', (e) => e.stopPropagation());
     c.querySelector('.heart').onclick = (e) => {
       e.stopPropagation();
-      if (onlineView) return toast('访客预览下无法修改收藏');
       saveOne({ ...x, fav: !x.fav }).catch(fail);
     };
     cards.append(c);
@@ -381,18 +366,13 @@ function render() {
   refreshSelection(rows);
   if(!rows.length){
     const searching=byAuthor||byTag||id('search').value;
-    cards.innerHTML=`<div class="empty">${icon('inbox')}${searching?'没有匹配的模组':onlineView?'暂无公开模组':'这里还没有模组'}
-       ${searching?'<button id="reset">清除筛选</button>':onlineView?'':'<button id="first">新建模组</button>'}</div>`;
+    cards.innerHTML=`<div class="empty">${icon('inbox')}${searching?'没有匹配的模组':'这里还没有模组'}
+       ${searching?'<button id="reset">清除筛选</button>':'<button id="first">新建模组</button>'}</div>`;
     if(id('first'))id('first').onclick=()=>edit();
     if(id('reset'))id('reset').onclick=()=>changeView(filter);
   }
 }
-id('hideDemo').onclick = () => {
-  onlineView = false;
-  reset();
-};
 id('home').onclick = () => {
-  onlineView = false;
   reset();
   window.scrollTo(0, 0);
 };
@@ -448,10 +428,8 @@ function detail(x) {
         )
         .join('') +
       '<div class="formEnd">' +
-      (onlineView || x.demo ? '' : '<button id="deleteNow" class="link red">删除</button>') +
-      (onlineView
-        ? ''
-        : '<button id="edit">' + icon('pen') + (x.demo ? '用作模板' : '编辑记录') + '</button>') +
+      (x.demo ? '' : '<button id="deleteNow" class="link red">删除</button>') +
+      '<button id="edit">' + icon('pen') + (x.demo ? '用作模板' : '编辑记录') + '</button>' +
       '<button id="single" class="primary">' + icon('export') + '导出图片</button>' +
       '</div></div>',
   );
@@ -504,7 +482,7 @@ document.addEventListener('keydown', (e) => {
 function edit(src,quick=false,pickup=null) {
   const fresh=!src||src.demo;
   const x=fresh?{id:uid(),groups:idsFor(currentFolder()),tags:byTag,design:0,
-    system:'CoC 6版',fav:filter==='fav',rating:0,shared:false,creator:byAuthor.startsWith('=')?byAuthor.slice(1):''}:{...src};
+    system:'CoC 6版',fav:filter==='fav',rating:0,creator:byAuthor.startsWith('=')?byAuthor.slice(1):''}:{...src};
   const f = (k, l, p = '', extra = '') => field(l, input('f' + k, x[k], p, extra)),
     a = (k, l, p) =>
       field(
@@ -556,7 +534,7 @@ function edit(src,quick=false,pickup=null) {
       '<div class="versionPicker" id="entryVersions" hidden></div>'+
       '<div class="two">'+f('price','日元价格','¥ 800')+f('spll','SPLL 编号','E……')+'</div>'+
       f('original', '商品原名') +
-      a('buyNote', '购买备注（仅本机）', '例如等再贩、想和谁拼团…') +
+      a('buyNote', '购买备注（随手动同步传输）', '例如等再贩、想和谁拼团…') +
 
       '</div></details><details><summary>跑团信息 · 日期、人数与时长</summary><div class="stack">'+
       '<div class="two">'+
@@ -570,7 +548,7 @@ function edit(src,quick=false,pickup=null) {
       f('author', '手记署名', '选填') +
 
       '</div></details><details id="artDetails"><summary>封面</summary><div class="stack coverEditor">'+
-      '<input type="file" id="file" hidden accept="image/jpeg,image/png,image/webp,image/gif"><button id="upload" type="button" class="upload" aria-label="上传或更换封面"></button>'+
+      '<input type="file" id="file" hidden accept="image/jpeg,image/png,image/webp,image/gif"><button id="upload" type="button" class="upload" aria-label="选择或更换封面"></button>'+
       '<div class="coverActions"><button id="randomCover" type="button">随机封面</button><button id="colorCover" type="button">只换配色</button><button id="pickCovers" type="button" aria-expanded="false" aria-controls="artChoices">一次看 6 张</button></div>'+
       '<div id="artChoices" hidden><div id="coverGrid" role="group" aria-label="候选封面"></div><div class="between"><span class="sub">点选预览，保存后生效</span><button class="link" type="button" id="moreCovers">换一批</button></div></div>'+
       '<div class="coverActions minor"><button type="button" class="link" id="prevCover" hidden>‹ 上一张</button><button type="button" class="link" id="nextCover" hidden>下一张 ›</button><button type="button" class="link" id="undoCover" hidden>还原</button><button type="button" class="link" id="uploadLinkArt">上传图片</button><button type="button" class="link" id="clearImg">移除</button></div>'+
@@ -816,7 +794,6 @@ function cleanPrefs(p) {
     if (Number.isInteger(p[k]) && p[k] < 16 && fontList[p[k]]) a[k] = p[k];
   if ([2, 3, 4].includes(p.cols)) a.cols = p.cols;
   a.view = p.view === 'list' ? 'list' : 'grid';
-  a.showDemo = p.showDemo !== false;
   return a;
 }
 id('restoreCovers').onclick=restoreCovers;
@@ -865,7 +842,7 @@ id('settings').onclick = () => {
       '<div class="row">强调色 <input type="color" id="accent" value="' +
       prefs.accent +
       '"></div>' +
-      '<p class="sub">标题、网站字体、强调色与默认视图会随公开文件一起导出。长图排版偏好仅在本机保留。</p><button class="primary">保存设置</button></form>',
+      '<p class="sub">网站设置和长图排版偏好保存在当前浏览器，导出完整备份时一并保存。</p><button class="primary">保存设置</button></form>',
   );
   id('configTranslation').onclick=()=>openTranslationSettings(()=>{
     id('configTranslation').querySelector('span').textContent=translatorLabel()+' ›';
@@ -900,7 +877,7 @@ id('data').onclick = () => {
       folders.length +
       ' 项 · 收藏作者 ' +
       authorStars.length +
-      ' 位</h3><div class="note warn">完整备份包含模组、文件夹、标签、排版方案、收藏作者、作者备注、封面和个人偏好。请自己保管，不要上传到公开仓库。</div><p class="sub">记录保存在当前浏览器，换设备、清除站点数据或更换网址之前，请先导出。支持导入旧版「幕间手记.json」。相同记录 ID 保留本机版本，新导入的记录默认不公开。</p><div class="two"><button id="backup">' +
+      ' 位</h3><div class="note warn">完整备份包含模组、文件夹、标签、排版方案、收藏作者、作者备注、封面和个人偏好。请自己保管，不要上传到公开仓库。</div><p class="sub">记录保存在当前浏览器，换设备、清除站点数据或更换网址之前，请先导出。支持导入旧版「幕间手记.json」。相同记录 ID 保留本机版本，导入的记录保存在当前浏览器。</p><div class="two"><button id="backup">' +
       icon('export') +
       '完整备份</button><button id="import">导入备份</button></div><input id="json" hidden type="file" accept=".json,application/json">' +
       check('styles', '同时恢复新版备份中的网站设置', false) +
@@ -944,7 +921,6 @@ id('data').onclick = () => {
         let r = normalize(old ? { ...raw, system: raw.info, hours: raw.time } : raw,merged);
         if (seen.has(r.id)) continue;
         seen.add(r.id);
-        r.shared = false;
         fresh.push(r);
       }
       const starred = data.privateBackup === true ? validStars(data.authorStars) : [];
@@ -968,7 +944,6 @@ id('data').onclick = () => {
       if(style){ next.prefs=cleanPrefs(data.prefs);next.posterPrefs=cleanPoster(data.posterPrefs) }
       await write(next);
       ({local,removed,authorStars,folders,labels,layouts,authorNotes}=next);
-      onlineView=false;
       if(style){
         prefs=next.prefs;posterPrefs=next.posterPrefs;
         if(data.theme)setTheme(data.theme);
@@ -984,18 +959,17 @@ id('data').onclick = () => {
 };
 id('poster').onclick = () => studio();
 async function boot() {
-  let msg = [],
-    remote,
-    stored;
+  let msg = [], stored;
   try {
     await useDB();
-    await loadLocalKeys();
 
     let groupData,tagData,planData;
     let noteData;
-    [local, removed, stored, posterPrefs, authorStars,groupData,tagData,planData,noteData] = await Promise.all(
-      ['local','removed','prefs','posterPrefs','authorStars','folders','labels','layouts','authorNotes'].map(read)
-    );
+    const [values] = await Promise.all([
+      Promise.all(['local','removed','prefs','posterPrefs','authorStars','folders','labels','layouts','authorNotes'].map(read)),
+      loadLocalKeys(),
+    ]);
+    [local, removed, stored, posterPrefs, authorStars,groupData,tagData,planData,noteData] = values;
     authorNotes=validNotes(noteData);
     folders=checkTree(groupData);labels=validStars(tagData);layouts=safeLayouts(planData);
     authorStars = validStars(authorStars);
@@ -1009,23 +983,7 @@ async function boot() {
     removed = [];
     msg.push('本机存储不可用，请切换至普通浏览器模式。');
   }
-  try {
-    let req = await fetch('./published.json', {
-      cache: 'no-store',
-      signal: AbortSignal.timeout(12000),
-    });
-    if (!req.ok) throw Error();
-    let data = await req.json();
-    if (!Array.isArray(data.records) || data.privateBackup) throw Error();
-    published = data.records
-      .filter((x) => !isShelf(x.shelf))
-      .map((x) => ({ ...normalize(x), shared: true }));
-    remote = data.settings;
-    pubOK = true;
-  } catch {
-    msg.push('未读取到公开记录，当前只显示本机数据。请检查网络或 published.json。');
-  }
-  prefs = cleanPrefs(stored || remote);
+  prefs = cleanPrefs(stored);
   applyPrefs();
   render();
   id('notice').textContent = msg.join(' ');
@@ -1038,6 +996,7 @@ initCatalog();
 try { localStorage.removeItem('interlude:booth-relay') } catch {}
 if(location.hash.startsWith('#booth-reader='))history.replaceState(null,'',location.pathname+location.search);
 boot().then(()=>{
+  window.dispatchEvent(new Event('journal-ready'));
   if(syncInvite){const value=syncInvite;syncInvite='';syncDevices(value);return}
   if(boothPickup){
     try{openBoothPickup(boothPickup)}

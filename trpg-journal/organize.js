@@ -11,7 +11,7 @@ const currentFolder = () => folder(filter)?.id || '';
 const groupName = (key=filter) => folder(key)?.name || (key==='fav'?'我的收藏':key==='none'?'未分组':'全部模组');
 const unique = arr => [...new Set(arr.filter(Boolean))];
 const tagsOf = t => unique(String(t||'').split(/[,，、·#＃;；\n]+/).map(s=>s.trim()));
-const availableTags = () => unique([...(onlineView?[]:labels),...scope().flatMap(r=>tagsOf(r.tags))]);
+const availableTags = () => unique([...labels,...scope().flatMap(r=>tagsOf(r.tags))]);
 const tagColor = s => swatches[Array.from(s).reduce((n,c)=>n+c.codePointAt(0),0)%swatches.length];
 const idsFor = id => folder(id)?[id]:[];
 const cleanGroups = ids => unique(ids.filter(id=>folder(id)));
@@ -123,7 +123,7 @@ function renderRail(rows) {
     return `<div class="branch ${filter===f.id?'active':''}" style="--indent:${Math.min(f.depth,5)*13}px;--tint:${f.color}">
       ${kids?`<button data-fold="${f.id}" aria-label="展开或收起" aria-expanded="${!collapsed.has(f.id)}">${icon('chevron')}</button>`:''}
       <button class="railItem" data-view="${f.id}" title="${esc(f.name)}">${icon('folder',true)}<span>${esc(f.name)}</span><small>${counts.get(f.id)||0}</small></button>
-      ${onlineView?'':`<button class="editBranch" data-edit="${f.id}" aria-label="编辑文件夹 ${esc(f.name)}">${icon('more')}</button>`}
+      <button class="editBranch" data-edit="${f.id}" aria-label="编辑文件夹 ${esc(f.name)}">${icon('more')}</button>
     </div>`;
   }).join('');
   for(const b of $$('[data-view]')) b.onclick=()=>changeView(b.dataset.view);
@@ -138,8 +138,7 @@ function renderRail(rows) {
   for(const b of $$('[data-tag]')) b.onclick=()=>chooseTag(tags[+b.dataset.tag]);
   id('heading').textContent=groupName();
   id('num').textContent=rows.length;
-  id('folderEdit').hidden=!currentFolder()||onlineView;
-  for(const k of ['newFolder','newTag','quick','new'])id(k).hidden=onlineView;
+  id('folderEdit').hidden=!currentFolder();
   const ctx=id('context');
   ctx.innerHTML=(byAuthor?`<button id="clearAuthor">${esc(byAuthor==='*'?'收藏的作者':byAuthor==='!'?'未填作者':byAuthor.slice(1))}${icon('x')}</button>`:'')+
     (byTag?`<button id="clearTag"># ${esc(byTag)}${icon('x')}</button>`:'');
@@ -267,9 +266,9 @@ function refreshSelection(rows){
   bar.innerHTML=`<b>已选 ${n} 项${n>visible?'（含其他页面 '+(n-visible)+' 项）':''}</b>
   <button id="allHere">${every?'取消本页':'全选本页'}</button>
   ${n?'<button id="uncheck">清空</button>':''}
-  ${n&&!examples&&!onlineView?'<button id="filePicks">分组</button><button id="tagPicks">标签</button>':''}
+  ${n?'<button id="filePicks">分组</button><button id="tagPicks">标签</button>':''}
   ${n?'<button id="picPicks">导出图片</button><button id="carPicks">导出清单</button>':''}
-  ${n&&!examples&&!onlineView?'<button class="red" id="trashPicks">删除</button>':''}
+  ${n?'<button class="red" id="trashPicks">删除</button>':''}
   <button id="donePick" class="link">完成</button>`;
   id('donePick').onclick=resetSelection;
   id('allHere').onclick=()=>{rows.forEach(x=>every?selected.delete(x.id):selected.add(x.id));refreshSelection(rows)};

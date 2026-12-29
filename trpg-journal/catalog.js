@@ -11,8 +11,8 @@ function validNotes(v){
   return out;
 }
 async function editAuthorNote(name){
-  if(onlineView||!name)return false;
-  const text=prompt('作者备注 · '+name+'\n（仅本机保存，留空则删除）',authorNotes[name]||'');
+  if(!name)return false;
+  const text=prompt('作者备注 · '+name+'\n（保存在本机，随手动同步传输，留空则删除）',authorNotes[name]||'');
   if(text===null)return false;
   const next={...authorNotes};
   if(text.trim())next[name]=text.trim().slice(0,2000);else delete next[name];
@@ -22,7 +22,6 @@ async function editAuthorNote(name){
   return true;
 }
 function noteButton(name){
-  if(onlineView)return '';
   const has=!!authorNotes[name];
   return '<button type="button" class="link noteBtn" title="'+(has?'编辑':'添加')+'作者备注">'+(has?'备注 ✎':'+ 备注')+'</button>';
 }
@@ -87,7 +86,7 @@ function knownCreators() {
     ...new Set(
       [
         ...scope().map((x) => x.creator),
-        ...(onlineView ? [] : authorStars),
+        ...authorStars,
       ].filter(Boolean),
     ),
   ].sort((a, b) => a.localeCompare(b, 'zh'));
@@ -98,7 +97,7 @@ async function storeAuthors(list) {
   authorStars = clean;
 }
 async function toggleAuthor(name) {
-  if (onlineView || !name) return;
+  if (!name) return;
   const on = authorStars.includes(name);
   await storeAuthors(on ? authorStars.filter((v) => v !== name) : [name, ...authorStars]);
   render();
@@ -107,9 +106,7 @@ async function toggleAuthor(name) {
 function authorButton(name) {
   const on = authorStars.includes(name),
     label = on ? '取消收藏作者' : '收藏作者';
-  return onlineView
-    ? ''
-    : '<button type="button" class="icon pin ' +
+  return '<button type="button" class="icon pin ' +
         (on ? 'on' : '') +
         '" title="' +
         label +
@@ -137,7 +134,7 @@ function creatorLine(x, full = false) {
         '.booth.pm/">店铺 ↗</a>'
       : '') +
     '</div>' +
-    (full && !onlineView && authorNotes[x.creator] ? '<p class="sub authorNote">' + esc(authorNotes[x.creator]) + '</p>' : '')
+    (full && authorNotes[x.creator] ? '<p class="sub authorNote">' + esc(authorNotes[x.creator]) + '</p>' : '')
   );
 }
 function bindAuthor(root, x) {
@@ -184,7 +181,7 @@ function authorDialog() {
   modal(
     '按作者筛选',
     '<div class="stack"><input id="writerQuery" placeholder="查找作者或店铺" aria-label="查找作者或店铺"><div class="row compact"><button id="anyWriter">全部作者</button>' +
-      (onlineView ? '' : '<button id="pinnedWriters">' + icon('star') + '收藏的作者</button>') +
+      ('<button id="pinnedWriters">' + icon('star') + '收藏的作者</button>') +
       '<button id="unknownWriter">未填作者</button></div><div id="writers"></div></div>',
   );
   function choose(key) {
@@ -203,8 +200,7 @@ function authorDialog() {
     let tally = new Map();
     for (let x of visibleSource()) tally.set(x.creator, (tally.get(x.creator) || 0) + 1);
     const authors = knownCreators().filter((v) => v.toLowerCase().includes(q));
-    if (!onlineView)
-      authors.sort((a, b) => Number(authorStars.includes(b)) - Number(authorStars.includes(a)));
+    authors.sort((a, b) => Number(authorStars.includes(b)) - Number(authorStars.includes(a)));
     for (const v of authors) {
       const row = document.createElement('div');
       row.className = 'authorRow';
@@ -216,11 +212,9 @@ function authorDialog() {
         '</small></button>' +
         noteButton(v) +
         authorButton(v) +
-        (authorNotes[v] && !onlineView ? '<p class="sub authorNote">' + esc(authorNotes[v]) + '</p>' : '');
+        (authorNotes[v] ? '<p class="sub authorNote">' + esc(authorNotes[v]) + '</p>' : '');
       row.querySelector('.chooseWriter').onclick = () => choose('=' + v);
-      const shop = onlineView
-        ? ''
-        : libraryRows().find((x) => x.creator === v && validShop(x.shopId))?.shopId;
+      const shop = libraryRows().find((x) => x.creator === v && validShop(x.shopId))?.shopId;
       if (shop) {
         const open = document.createElement('button');
         open.type = 'button';
@@ -656,16 +650,14 @@ function shopDialog(url = '', dest = 'want', pickup=null) {
   };
 }
 async function deleteRecords(rows) {
-  if (onlineView || !rows.length || rows.some((r) => r.demo)) return;
+  if (!rows.length || rows.some((r) => r.demo)) return;
   const ids = new Set(rows.map((r) => r.id));
-  const released = published.some((x) => ids.has(x.id));
   const what = rows.length === 1 ? '《' + rows[0].title + '》' : rows.length + ' 条选中记录';
   if (
     !confirm(
       '确认从本机删除' +
         what +
-        '？此操作无法撤销。' +
-        (released ? '线上内容仍会保留，需重新上传公开文件才能撤下。' : ''),
+        '？此操作无法撤销。',
     )
   )
     return;
@@ -675,5 +667,5 @@ async function deleteRecords(rows) {
   );
   resetSelection();
   closeModal();
-  toast('已从本机删除 ' + rows.length + ' 条' + (released ? '，线上内容未改动' : ''));
+  toast('已从本机删除 ' + rows.length + ' 条');
 }
