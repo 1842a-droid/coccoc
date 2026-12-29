@@ -37,8 +37,11 @@ function compareSnapshot(data,mode='newer'){
       if(r.updated<prev.updated){counts.skip++;continue}
       if(prev.image&&!r.image&&!r.design)r.image=prev.image;
     }
-    if(prev&&JSON.stringify(normalize(prev))===JSON.stringify(r)){counts.skip++;continue}
-    const review=!mirror&&(prev?mode==='newer'&&r.updated===prev.updated:booth.has(r.booth)||deletions.has(r.id));
+    const sameFields=prev&&prev.updated===r.updated&&JSON.stringify({...normalize(prev),image:''})===JSON.stringify({...r,image:''});
+    if(sameFields&&prev.image===r.image){counts.skip++;continue}
+    // A prior text-only transfer left the same record without its picture.
+    const fillsArt=sameFields&&!prev.image&&!prev.design&&r.image;
+    const review=!mirror&&(prev?mode==='newer'&&r.updated===prev.updated&&!fillsArt:booth.has(r.booth)||deletions.has(r.id));
     const kind=review?'review':prev?'update':'add';
     counts[kind]++;
     incoming.push({r,kind,prev,restoring:deletions.has(r.id)});
@@ -194,7 +197,7 @@ function getQrLibrary(scanner){
 function pairPayload(first,code){
   if(!first)return 'MJ55A:'+code;
   const page=new URL('index.html',location.href);
-  page.search='?v=60';page.hash='pair='+code;
+  page.search='?v=61';page.hash='pair='+code;
   return page.href;
 }
 function parsePairQr(text,first){
@@ -210,7 +213,7 @@ function parsePairQr(text,first){
     code=url.hash.slice(6);
   }else if(s.startsWith('MJ'))code=s;
   if(!first&&JournalLink.valid(code))return code;
-  if(/^MJ3\./.test(code))throw Error('这是旧版配对码。请刷新发起端，在「设备同步 · v60」重新发起。');
+  if(/^MJ3\./.test(code))throw Error('这是旧版配对码。请刷新发起端，在「设备同步 · v61」重新发起。');
   if(!/^MJ(?:1[ZT]|2T)[a-zA-Z0-9+/]+={0,2}$/.test(code)||code.length>36000)throw Error('二维码不是有效的手记配对码。');
   return code;
 }
@@ -233,7 +236,7 @@ function directCandidate(signal){
     if(initiator)ch.onopen=()=>ch.send('probe');
   }
   return {
-    ready,close,get channel(){return channel},
+    ready,close,get channel(){if(channel)channel.maxPacket=peer.sctp?.maxMessageSize;return channel},
     async describe(offer){
       if(!offer){
         watch(peer.createDataChannel('interlude-2',{ordered:true}),true);
@@ -270,12 +273,144 @@ async function showPairQr(canvas,first,code,isCurrent=()=>true){
   }
   canvas.hidden=false;
 }
+// The index includes all record IDs so that mirror mode and preview remain
+// exact. A bitmap requests only the cover contents missing on the receiver.
+const JournalPack=(()=>{
+  const hashes=new WeakMap();
+  async function imageHash(row){
+    const image=row.image,cached=hashes.get(row);
+    if(cached?.image===image)return cached.hash;
+    const hash=await shaText(image);
+    hashes.set(row,{image,hash});
+    return hash;
+  }
+  function base64(bytes){
+    if(bytes.toBase64)return bytes.toBase64();
+    const chunks=[];
+    for(let i=0;i<bytes.length;i+=24576)
+      chunks.push(btoa(String.fromCharCode(...bytes.subarray(i,i+24576))));
+    return chunks.join('');
+  }
+  function binary(image){
+    const value=image.slice(image.indexOf(',')+1);
+    if(Uint8Array.fromBase64)return Uint8Array.fromBase64(value);
+    const str=atob(value),bytes=new Uint8Array(str.length);
+    for(let i=0;i<str.length;i++)bytes[i]=str.charCodeAt(i);
+    return bytes;
+  }
+  const invalid=()=>Error('同步包校验失败，未写入记录，请重新同步。');
+  function checkSize(n){
+    if(n>syncLimit)throw Error('同步文件超过 128 MB。请取消「传输封面图片」后重试。');
+  }
+  async function pack(include,zip){
+    const snapshot=syncSnapshot(),source=new Map(local.map(r=>[r.id,r]));
+    const art=[],index=new Map(),images=[];
+    let total=0;
+    for(const row of snapshot.records){
+      if(!row.image)continue;
+      const image=row.image;
+      row.image='';
+      if(!include){row.coverOmitted=true;continue}
+      checkSize(total+=image.length);
+      const original=source.get(row.id);
+      const hash=await imageHash(original?.image===image?original:{image});
+      if(!index.has(hash)){
+        const prefix=image.slice(0,image.indexOf(',')+1),length=image.length-prefix.length;
+        const size=Math.floor(length*3/4)-(image.endsWith('==')?2:image.endsWith('=')?1:0);
+        if(size<1||length%4)throw Error('封面数据格式不完整，请取消传输封面后重试。');
+        index.set(hash,art.length);
+        art.push({prefix,hash,size});
+        images.push(image);
+      }
+      row.artIndex=index.get(hash);
+    }
+    const token=crypto.randomUUID();
+    let blob=asJSON({snapshot,art,token});
+    checkSize(blob.size+total);
+    if(zip&&blob.size>1024){
+      const compact=await new Response(blob.stream().pipeThrough(new CompressionStream('gzip'))).blob();
+      if(compact.size<blob.size)return {blob:compact,images,token,format:'gzip'};
+    }
+    return {blob,images,token,format:'json'};
+  }
+  async function unpack(blob,format){
+    if(format==='gzip'){
+      const stream=blob.stream().pipeThrough(new DecompressionStream('gzip')).getReader();
+      const chunks=[];let length=0;
+      for(;;){
+        const {value,done}=await stream.read();
+        if(done)break;
+        if((length+=value.length)>syncLimit){await stream.cancel();throw invalid()}
+        chunks.push(value);
+      }
+      blob=new Blob(chunks);
+    }
+    const {snapshot,art,token}=JSON.parse(await blob.text());
+    if(!/^[0-9a-f-]{36}$/.test(token)||!Array.isArray(art)||art.length>25000||
+       snapshot?.format!=='interlude-1'||!Array.isArray(snapshot.records)||snapshot.records.length>25000)throw invalid();
+    const rows=new Map(local.map(r=>[r.id,r])),used=new Set(),ids=new Set();
+    let total=blob.size,omitted=false;
+    for(const photo of art){
+      if(!photo||!Number.isSafeInteger(photo.size)||photo.size<1||photo.size>syncLimit||
+        !/^data:image\/(png|webp|jpeg|gif);base64,$/.test(photo.prefix)||!/^[a-f0-9]{64}$/.test(photo.hash))throw invalid();
+      photo.image='';
+    }
+    for(const row of snapshot.records){
+      if(!row||typeof row.id!=='string'||ids.has(row.id)||row.image!=='')throw invalid();
+      ids.add(row.id);
+      const prev=rows.get(row.id);
+      if(row.coverOmitted===true){
+        if(row.artIndex!==undefined)throw invalid();
+        omitted=true;row.image=prev?.image||'';row.design=prev?.design||0;
+        delete row.coverOmitted;
+      }
+      if(row.artIndex===undefined)continue;
+      const i=row.artIndex;
+      if(!Number.isInteger(i)||!art[i])throw invalid();
+      used.add(i);
+      const photo=art[i],length=photo.prefix.length+4*Math.ceil(photo.size/3);
+      checkSize(total+=length);
+      if(!photo.image&&prev?.image?.length===length&&await imageHash(prev)===photo.hash)photo.image=prev.image;
+    }
+    if(used.size!==art.length)throw invalid();
+    const mask=new Uint8Array(1+Math.ceil(art.length/8));
+    mask[0]=61;
+    let bytes=0,missing=0;
+    art.forEach((photo,i)=>{
+      if(!photo.image){mask[1+(i>>3)]|=1<<(i%8);bytes+=photo.size;missing++}
+    });
+    return {snapshot,art,mask:mask.buffer,token,bytes,missing,omitted};
+  }
+  function select(pack,buffer){
+    const mask=new Uint8Array(buffer),parts=[];
+    if(mask[0]!==61||mask.length!==1+Math.ceil(pack.images.length/8))throw invalid();
+    for(const [i,image] of pack.images.entries())if(mask[1+(i>>3)]&(1<<(i%8)))parts.push(binary(image));
+    return {blob:new Blob(parts),count:parts.length};
+  }
+  async function restore(pack,blob){
+    if(blob.size!==pack.bytes)throw invalid();
+    let start=0;
+    for(const photo of pack.art){
+      if(photo.image)continue;
+      const bytes=new Uint8Array(await blob.slice(start,start+photo.size).arrayBuffer());
+      photo.image=photo.prefix+base64(bytes);
+      if(await shaText(photo.image)!==photo.hash)throw invalid();
+      start+=photo.size;
+    }
+    for(const row of pack.snapshot.records){
+      if(row.artIndex!==undefined){row.image=pack.art[row.artIndex].image;delete row.artIndex}
+    }
+    return pack.snapshot;
+  }
+  return {pack,unpack,select,restore};
+})();
 function syncDevices(invite='',cloud=false){
   if(typeof invite!=='string')invite='';
-  modal(cloud?'云端同步 · WebDAV':'设备同步 · v60','<div class="stack pairing">'+
+  modal(cloud?'云端同步 · WebDAV':'设备同步 · v61','<div class="stack pairing">'+
     (cloud?WebDavSync.fields():'')+
     '<div class="stack" id="pairPanel" '+(cloud?'hidden':'')+'><div class="note" id="pairIntro">一端发起，另一端点「扫码加入」。扫一次即可，无需回应码。</div>'+
     '<div id="oneScanInfo"><label class="check"><input type="checkbox" id="oneScan" checked>联网单次扫码</label><div class="sub">通过 ppng.io 交换加密配对信息，优先局域网直连。直连失败可选择加密中转。服务能看到网络地址和流量大小。取消勾选可离线互扫。</div><button class="link" id="probePair">检查配对网络</button></div>'+
+    '<button class="link" id="useCloud" hidden>改用 WebDAV 云端同步</button>'+
     '<div class="two" id="pairRoles"><button id="makePair" class="primary">发起配对</button><button id="joinPair">扫码加入</button></div>'+
     '<div id="pairSteps" class="stack" hidden>'+
     '<div id="pairOwn" hidden><div class="between"><b id="codeLabel">发起码</b><button class="link" id="saveQr" hidden>保存二维码</button></div>'+
@@ -289,6 +424,7 @@ function syncDevices(invite='',cloud=false){
     '<button id="applyPair" class="primary">连接</button></details></div></div>'+
 
     '<div class="stack" id="pairedActions" hidden><div class="between"><b id="pairDigits"></b><button id="leavePair" class="link">断开</button></div><div id="pairRoute" class="note"></div>'+
+    '<div id="artSwitch" hidden><label class="check"><input id="syncArt" type="checkbox" checked>传输封面图片</label><div class="sub">自动跳过相同图片。网速慢可取消勾选，已有封面会保留。</div></div>'+
     '<div id="syncChoices" class="stack"><div class="two syncFields">'+
     '<label>同步方向<select id="syncDirection"><option value="push">本机 → 对方</option><option value="pull">对方 → 本机</option></select></label>'+
     '<label>接收方式<select id="syncMode">'+modeOptions('newer')+'</select></label></div>'+
@@ -312,7 +448,8 @@ function syncDevices(invite='',cloud=false){
     manual=id('manualPair'),saveQr=id('saveQr'),video=id('pairVideo'),camera=id('cameraWrap'),
     ownText=id('codeDetails'),apply=id('applyPair'),intro=id('pairIntro');
   const direction=id('syncDirection'),mode=id('syncMode'),choices=id('syncChoices'),request=id('pullInvite');
-  let cloudPanel=null;
+  let cloudPanel=null,artTask=null;
+  id('useCloud').onclick=()=>syncDevices('',true);
   let outbound=null,requested='',offered='',sending=false,reading=false,awaiting=false;
   function busy(){
     return !!(requested||offered||sending||reading||receiving||writing||awaiting||!review.hidden);
@@ -321,8 +458,11 @@ function syncDevices(invite='',cloud=false){
     const pull=direction.value==='pull',hint=id('syncHint');
     const locked=busy();
     cloudPanel?.lock(locked,!review.hidden);
+    id('useCloud').disabled=locked;
     choices.hidden=!!offered||!review.hidden;
     request.hidden=!offered;
+    id('artSwitch').hidden=!dc?.fast||!review.hidden;
+    id('syncArt').disabled=locked&&!offered;
     send.disabled=direction.disabled=mode.disabled=id('inNotes').disabled=undo.disabled=locked;
     buttons.forEach(b=>b.disabled=locked);
     hint.classList.toggle('red',mode.value==='mirror');
@@ -428,7 +568,7 @@ function syncDevices(invite='',cloud=false){
     refresh();
   }
   const drop=()=>{
-    seq++;clearTimeout(timer);probe?.abort();dc?.leave?.();signaling?.abort();stopCamera();
+    seq++;artTask?.abort();artTask=null;clearTimeout(timer);probe?.abort();dc?.leave?.();signaling?.abort();stopCamera();
     qr.hidden=true;qr.width=qr.height=1;out.value=input.value='';
     dc?.close();pc?.close();pc=dc=null;
     if(state.isConnected)disconnected();
@@ -549,23 +689,28 @@ function syncDevices(invite='',cloud=false){
   };
   // Only an explicit local click can create an outgoing snapshot. A pull
   // request alone never authorizes a read. Replies refer to the one active job.
-  function offerData(method){
-    if(dc?.readyState!=='open')return;
+  async function offerData(method){
+    const channel=dc,version=seq;
+    if(channel?.readyState!=='open')return;
+    sending=true;refresh();
+    say('正在整理记录并压缩文字…');
     try{
-      outbound=snapshotFile();
-      sending=true;refresh();
-      dc.send('offer:'+method+':'+outbound.size);
-      say('等待对方接收…');
+      const item=channel.fast?await JournalPack.pack(id('syncArt').checked,channel.fast===2):{blob:snapshotFile()};
+      if(version!==seq||channel.readyState!=='open')return;
+      outbound={...item,stage:'offer'};
+      channel.send('offer:'+method+':'+item.blob.size+(item.format?':'+item.format:''));
+      say('等待对方接收 · '+amount(item.blob.size)+(item.format?' 记录索引':''));
     }catch(e){
+      if(version!==seq)return;
       outbound=null;sending=false;refresh();error(e);
-      if(dc?.readyState==='open')dc.send('declined');
+      if(channel.readyState==='open')channel.send('declined');
     }
   }
   send.onclick=()=>{
     if(busy()||dc?.readyState!=='open')return;
     if(direction.value==='push')return offerData(mode.value);
     requested=mode.value;refresh();
-    dc.send('pull:'+requested);
+    dc.send('pull:'+requested+(dc.fast&&!id('syncArt').checked?':lite':''));
     say('已请求对方发送，请在另一端点「同意发送」。');
   };
   id('denyPull').onclick=()=>{
@@ -576,18 +721,96 @@ function syncDevices(invite='',cloud=false){
     if(!offered)return;
     const method=offered;offered='';offerData(method);
   };
-  async function sendChunks(channel,version){
-    const data=outbound,chunk=channel.blockSize||Math.min(16384,pc?.sctp?.maxMessageSize||16384);
-    outbound=null;
-    for(let i=0;i<data.size;i+=chunk){
-      while(channel.bufferedAmount>524288&&channel.readyState==='open')await new Promise(r=>setTimeout(r,40));
-      const bytes=await data.slice(i,i+chunk).arrayBuffer();
-      if(version!==seq||channel.readyState!=='open')return;
-      await channel.send(bytes);
-      if(version!==seq||channel.readyState!=='open')return;
-      say('发送中 '+Math.floor(100*Math.min(data.size,i+chunk)/data.size)+'%');
+  const amount=n=>n<1048576?Math.ceil(n/1024)+' KB':(n/1048576).toFixed(1)+' MB';
+  function meter(label,size,version){
+    const start=Date.now();
+    let last=0;
+    return (n,retry=0)=>{
+      if(version!==seq)return;
+      const now=Date.now();
+      if(n<size&&!retry&&now-last<200)return;
+      last=now;
+      const rate=n&&now-start>350?' · '+amount(n*1000/(now-start))+'/s':'';
+      say(label+' '+amount(n)+' / '+amount(size)+rate+(retry?' · 重试 '+retry+'/3':''));
+    };
+  }
+  async function writable(channel){
+    while(channel.readyState==='open'&&channel.bufferedAmount>2097152){
+      await new Promise(resolve=>{
+        const resume=()=>{clearTimeout(timer);channel.removeEventListener('bufferedamountlow',resume);resolve()};
+        const timer=setTimeout(resume,350);
+        channel.addEventListener('bufferedamountlow',resume,{once:true});
+        if(channel.bufferedAmount<=1048576)resume();
+      });
     }
-    sending=false;awaiting=true;refresh();say('已发送，等待对方预览确认。');
+  }
+  async function stream(channel,data,version,progress){
+    const chunk=Math.min(65536,channel.maxPacket||pc?.sctp?.maxMessageSize||65536);
+    const slab=channel.blockSize||1048576;
+    if(!channel.relay)channel.bufferedAmountLowThreshold=1048576;
+    for(let i=0;i<data.size;i+=slab){
+      const bytes=await data.slice(i,i+slab).arrayBuffer();
+      if(version!==seq||channel.readyState!=='open')return;
+      if(channel.relay)await channel.send(bytes);
+      else for(let j=0;j<bytes.byteLength;j+=chunk){
+        if(channel.bufferedAmount>2097152)await writable(channel);
+        if(version!==seq||channel.readyState!=='open')return;
+        channel.send(new Uint8Array(bytes,j,Math.min(chunk,bytes.byteLength-j)));
+      }
+      progress(i+bytes.byteLength);
+    }
+  }
+  function sent(msg){
+    outbound=null;sending=false;awaiting=true;refresh();
+    say(msg+'，等待对方预览确认。');
+  }
+  async function sendChunks(channel,version){
+    const item=outbound;
+    item.stage=item.format?'mask':'sending';
+    await stream(channel,item.blob,version,meter(item.format?'发送索引':'发送中',item.blob.size,version));
+    if(version!==seq||outbound!==item)return;
+    if(!item.format)sent('已发送');
+    else if(item.stage==='mask')say('正在比对两端封面…');
+  }
+  async function sendArt(channel,version,mask){
+    const item=outbound;
+    item.stage='art';
+    const {blob,count}=JournalPack.select(item,mask);
+    const progress=meter('发送 '+count+' 张封面',blob.size,version);
+    if(blob.size){
+      progress(0);
+      if(channel.relay){
+        artTask=new AbortController();
+        await channel.covers(item.token,blob,progress,artTask.signal);
+      }else await stream(channel,blob,version,progress);
+    }
+    if(version!==seq||outbound!==item)return;
+    sent('已发送 '+amount(item.blob.size+blob.size)+' · '+count+' 张封面');
+  }
+  async function finishArt(channel,version,packet,blob){
+    const {pack,method}=packet;
+    const data=await JournalPack.restore(pack,blob);
+    if(version!==seq)return;
+    if(pack.bytes&&channel.relay)channel.send('art-done');
+    receiving=false;
+    preview(data,method,channel);
+    say(pack.omitted?'此次未传图片，缺图的新记录使用文字封面。':'已接收 '+pack.missing+' 张封面，复用 '+(pack.art.length-pack.missing)+' 张。请核对后确认。');
+  }
+  async function receiveIndex(channel,version,packet,blob){
+    say('正在比对本机封面…');
+    const pack=await JournalPack.unpack(blob,packet.format);
+    if(version!==seq)return;
+    const progress=meter('接收 '+pack.missing+' 张封面',pack.bytes,version);
+    const next={method:packet.method,pack,progress,size:pack.bytes,bytes:0,parts:[]};
+    if(pack.bytes&&!channel.relay)incoming=next;
+    channel.send(pack.mask);
+    if(!pack.bytes)return finishArt(channel,version,next,new Blob());
+    progress(0);
+    if(channel.relay){
+      artTask=new AbortController();
+      const photos=await channel.covers(pack.token,pack.bytes,progress,artTask.signal);
+      if(version===seq)await finishArt(channel,version,next,photos);
+    }
   }
   function listen(channel,session,version){
     if(version!==seq||dc||channel.label!=='interlude-2'){
@@ -606,19 +829,28 @@ function syncDevices(invite='',cloud=false){
       const digits=channel.digits||await shaText(code);
       if(version!==seq||channel.readyState!=='open')return;
       qr.hidden=true;qr.width=qr.height=1;out.value=input.value='';
-      id('pairRoute').textContent=channel.relay?'已连接 · 加密中转。局域网未连通，选择发送后，资料会在本机加密并经 ppng.io 转发。':'已连接 · 局域网直传。资料只在两端传输。';
+      id('pairRoute').textContent=channel.relay?'加密中转 · 未连通局域网。通过 ppng.io 传输。大量封面首次同步建议用 WebDAV。':'局域网直传 · 资料只在两端传输。';
+      id('useCloud').hidden=!channel.relay;
+      if(!channel.fast&&channel.digits)id('pairRoute').textContent+=' 对方使用旧版本，刷新到 v61 可跳过相同图片。';
       id('pairDigits').textContent='核对码　'+digits.slice(0,4).toUpperCase()+' '+digits.slice(4,8).toUpperCase();
       id('pairedActions').hidden=false;id('pairRoles').hidden=true;steps.hidden=true;
       intro.textContent='确认两端核对码一致。任选一端发起同步，关闭窗口会断开。';
       refresh();say('请选择数据来源和接收方式。');
       channel.start?.();
     };
-    dc.onclose=e=>{if(version===seq){drop();intro.textContent='连接已断开。';say(e?.reason||'请重新发起配对。')}};
+    dc.onclose=e=>{if(version===seq){drop();id('useCloud').hidden=!channel.relay;intro.textContent='连接已断开。';say(e?.reason||'请重新发起配对。')}};
     dc.onmessage=async e=>{
       if(version!==seq)return;
       try{
         if(typeof e.data==='string'){
-          const [type,method,len]=e.data.split(':');
+          const [type,method,len,format]=e.data.split(':');
+          if(type==='art-done'&&channel.relay){
+            if(outbound?.stage==='art'){
+              sent('对方已收到封面');
+              artTask?.abort();
+            }
+            return;
+          }
           if(type==='busy'||type==='declined'){
             if(requested||outbound){
               requested='';outbound=null;sending=false;refresh();
@@ -626,7 +858,7 @@ function syncDevices(invite='',cloud=false){
             }
             return;
           }
-          if(type==='ready'&&sending&&outbound)return await sendChunks(channel,version);
+          if(type==='ready'&&sending&&outbound?.stage==='offer')return await sendChunks(channel,version);
           if(type==='cancelled'||type==='applied'){
             if(awaiting){
               awaiting=false;refresh();
@@ -637,6 +869,7 @@ function syncDevices(invite='',cloud=false){
           if(!Object.hasOwn(syncModes,method))throw Error('同步方式无效，请刷新两端。');
           if(type==='pull'){
             if(busy())return channel.send('busy');
+            if(channel.fast&&len==='lite')id('syncArt').checked=false;
             offered=method;refresh();
             id('pullText').textContent='对方请求读取本机数据（'+syncModes[method][0]+'）。仅对方会写入，本机不变。';
             say('请核对设备后决定是否发送。');return;
@@ -646,35 +879,47 @@ function syncDevices(invite='',cloud=false){
           if(busy()&&!requested)return channel.send('busy');
           if(requested&&requested!==method)throw Error('接收方式与请求不一致，请重新连接。');
           requested='';receiving=true;refresh();
-          incoming={size,method,bytes:0,parts:[]};
+          if(format&&(!channel.fast||!['gzip','json'].includes(format)))throw Error('请刷新两端后重新配对。');
+          incoming={size,method,format,bytes:0,parts:[],progress:meter(format?'接收索引':'接收中',size,version)};
           channel.send('ready');say('正在接收…');return;
+        }
+        if(outbound?.stage==='mask'&&e.data instanceof ArrayBuffer){
+          try{await sendArt(channel,version,e.data)}catch(err){
+            if(err.name==='AbortError'&&artTask?.signal.aborted)return;
+            throw err;
+          }
+          return;
         }
         if(!incoming||!(e.data instanceof ArrayBuffer)||!e.data.byteLength||incoming.bytes+e.data.byteLength>incoming.size)
           throw Error('同步数据不完整。');
         incoming.parts.push(e.data);
         incoming.bytes+=e.data.byteLength;
-        say('接收中 '+Math.floor(100*incoming.bytes/incoming.size)+'%');
+        incoming.progress(incoming.bytes);
         if(incoming.bytes===incoming.size){
           const packet=incoming;incoming=null;
-          const data=JSON.parse(await new Blob(packet.parts).text());
+          const blob=new Blob(packet.parts);
+          packet.parts=[];
+          if(packet.pack)return await finishArt(channel,version,packet,blob);
+          if(packet.format)return await receiveIndex(channel,version,packet,blob);
+          const data=JSON.parse(await blob.text());
           if(version!==seq)return;
           receiving=false;preview(data,packet.method,channel);say('已收到资料，请核对后确认。');
         }
-      }catch(err){if(version===seq){drop();error(err)}}
+      }catch(err){if(version===seq){drop();id('useCloud').hidden=!channel.relay;error(err)}}
     };
     if(channel.readyState==='open')dc.onopen();
   }
   async function pair(first,offer=''){
     drop();
     const version=seq;
-    firstRole=first;
+    firstRole=first;id('useCloud').hidden=true;id('syncArt').checked=true;
     const controller=signaling=new AbortController(),automatic=oneScan.checked;
     id('oneScanInfo').hidden=true;
     const active=()=>version===seq&&!controller.signal.aborted;
     const report=msg=>{if(active())say(msg)};
     const failPair=err=>{
       if(!active())return;
-      drop();intro.textContent='配对未完成，两端都没有写入记录。';
+      drop();id('useCloud').hidden=false;intro.textContent='配对未完成，两端都没有写入记录。';
       error(err);
     };
     intro.textContent=first?(automatic?'另一端用「扫码加入」扫一次，3 分钟内有效。':'离线互扫 · 请用另一端扫描发起码。'):'扫描另一端的发起码，或从相册选择截图。';
@@ -727,7 +972,7 @@ function syncDevices(invite='',cloud=false){
           intro.textContent='正在配对，请保持两端页面打开。';
           return await online(code);
         }
-        if(automatic)throw Error('对方使用了旧版或离线配对码。请在两端打开 v60，勾选「联网单次扫码」后重新发起。');
+        if(automatic)throw Error('对方使用了旧版或离线配对码。请在两端打开 v61，勾选「联网单次扫码」后重新发起。');
         const sdp=await decodePairing(code);
         if(!active())return;
         const session=localPeer();

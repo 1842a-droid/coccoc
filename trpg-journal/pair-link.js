@@ -31,7 +31,7 @@ const JournalLink=(()=>{
     const secret=code.slice(4);
     const key=await crypto.subtle.importKey('raw',Uint8Array.from(secret.match(/../g),x=>parseInt(x,16)),
       'AES-GCM',false,['encrypt','decrypt']);
-    async function exchange(tag,content,deadline,limit,abort=signal){
+    async function exchange(tag,content,deadline,limit,abort=signal,retry=null){
       const put=content!==null;
       const url=endpoint+'/mj-'+(await shaText(code+'/'+tag)).slice(0,48);
       const additionalData=encoder.encode(tag);
@@ -44,14 +44,15 @@ const JournalLink=(()=>{
       let failures=0;
       while(Date.now()<deadline){
         check(abort);
-        const task=new AbortController(),stop=()=>task.abort();
+        const task=new AbortController(),stop=()=>task.abort(),started=Date.now();
         abort.addEventListener('abort',stop,{once:true});
-        const timer=setTimeout(stop,Math.min(deadline-Date.now(),put?90000:60000));
+        const timer=setTimeout(stop,Math.min(deadline-Date.now(),retry?45000:put?90000:60000));
         try{
           const res=await fetch(url,{...options,signal:task.signal});
           if(!res.ok){
             await res.body?.cancel();
-            if([408,409,502,503,504].includes(res.status)&&!put)throw new TypeError('网络暂时中断');
+            if([408,409,429,500,502,503,504].includes(res.status)&&(!put||retry||res.status===429||res.status===503))
+              throw Object.assign(new TypeError('网络暂时中断'),{notAccepted:res.status===429||res.status===503});
             throw Error('配对服务返回 '+res.status+'，请重新发起。');
           }
           // A POST can return headers before a receiver arrives.
@@ -66,12 +67,14 @@ const JournalLink=(()=>{
           check(abort);
           if(Date.now()>=deadline)throw timeoutError();
           if(e.name!=='AbortError'&&!(e instanceof TypeError))throw e;
-          if(put||(++failures>3&&e.name!=='AbortError'))
-            throw Error('无法访问 '+new URL(endpoint).host+'，请检查网络或选择文件同步。');
+          if(!put&&!retry&&Date.now()-started>15000)failures=0;
+          failures++;
+          if((put&&!retry&&!e.notAccepted)||failures>3)throw Error('加密中转连接中断，本机记录未被自动替换。可重新配对并取消传输封面，或改用 WebDAV。');
+          retry?.(failures);
         }finally{
           clearTimeout(timer);abort.removeEventListener('abort',stop);
         }
-        await delay(600*Math.min(failures,3));
+        await delay(500*2**Math.min(failures,3));
       }
       throw timeoutError();
     }
@@ -98,6 +101,29 @@ const JournalLink=(()=>{
         const path=tx+out++;
         queue=queue.then(()=>pipe.exchange(path,frame,Date.now()+90000)).catch(fail);
         return queue;
+      },
+      // The control channel stays independent. Two lanes keep only two
+      // encrypted chunks in flight, each scoped to this transfer and index.
+      async covers(token,value,update,abort){
+        const upload=typeof value!=='number',size=upload?value.size:value,step=512*1024;
+        const chunks=[],dir=upload?tx:rx;
+        let cursor=0,done=0;
+        const worker=async()=>{
+          while(cursor<size){
+            check(abort);
+            const start=cursor,end=Math.min(start+step,size);
+            cursor=end;
+            const data=upload?await value.slice(start,end).arrayBuffer():null;
+            const bytes=await pipe.exchange(dir+'art/'+token+'/'+start,data,Date.now()+150000,end-start,abort,n=>update(done,n));
+            if(!upload){
+              if(bytes.byteLength!==end-start)throw Error('收到的封面分块不完整。');
+              chunks[start/step]=bytes;
+            }
+            done+=end-start;update(done);
+          }
+        };
+        await Promise.all([worker(),worker()]);
+        if(!upload)return new Blob(chunks);
       },
       async start(){
         try{
@@ -131,7 +157,8 @@ const JournalLink=(()=>{
   async function connect(code,host,signal,status,direct){
     const pipe=await open(code,signal);
     check(signal);
-    let nonce,rtc,offered=false;
+    const features=typeof CompressionStream==='function'&&typeof DecompressionStream==='function'?2:1;
+    let nonce,rtc,offered=false,fast=0;
     const make=async offer=>{
       if(!direct)return '';
       try{
@@ -144,16 +171,18 @@ const JournalLink=(()=>{
       const hello=await pipe.get('join',180000);
       if(!/^[a-f0-9]{32}$/.test(hello?.nonce))throw Error('邀请无效。');
       nonce=hello.nonce;
+      fast=hello.features===2?features:hello.features===1?1:0;
       status('已收到扫码请求，正在确认传输通道…');
       const answer=hello.offer?await make(hello.offer):'';
       offered=!!answer;
-      await pipe.post(nonce+'/welcome',{answer});
+      await pipe.post(nonce+'/welcome',{answer,fast});
     }else{
       nonce=random(16);
       status('已识别配对码，正在联系发起端…');
       const offer=await make('');
-      await pipe.post('join',{nonce,offer});
+      await pipe.post('join',{nonce,offer,features});
       const welcome=await pipe.get(nonce+'/welcome');
+      fast=welcome.fast===2?features:welcome.fast===1?1:0;
       if(welcome.answer&&rtc){
         status('发起端已回应，正在尝试局域网直连…');
         try{await rtc.answer(welcome.answer);offered=true}catch{rtc.close()}
@@ -174,11 +203,11 @@ const JournalLink=(()=>{
     const digits=await shaText(code+'/verify/'+nonce);
     if(useRTC){
       if(rtc?.channel?.readyState!=='open')throw Error('局域网连接中断，请重新配对。');
-      rtc.channel.digits=digits;
+      rtc.channel.digits=digits;rtc.channel.fast=fast;
       return rtc.channel;
     }
     rtc?.close();
-    return transport(pipe,nonce,host,digits,signal);
+    return Object.assign(transport(pipe,nonce,host,digits,signal),{fast});
   }
   async function probe(signal){
     const pipe=await open(invite(),signal);
