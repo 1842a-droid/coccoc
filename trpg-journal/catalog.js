@@ -230,6 +230,11 @@ function shopDialog(url = '', dest = 'want') {
         'aria-label="BOOTH 店铺网址" autocomplete="off"',
       ) +
       '<button id="readShop">读取店铺</button></div><p class="sub" id="shopMsg" role="status">自动翻页，预选可能的模组。未识别的商品可手动勾选。跳过已记录、需验证或不可见的商品。</p>' +
+      '<details id="manualShop"><summary>从店铺页面导入 · 无需连接服务</summary>'+
+      '<div class="stack"><p class="sub"><a class="linkout" target="_blank" rel="noopener noreferrer" id="visitShop" hidden>打开店铺 ↗</a> 等商品显示后全选网页并复制，粘贴到下面。也可以选择保存的店铺网页，支持分多页追加。</p>'+
+      '<textarea id="shopClipboard" rows="2" aria-label="粘贴店铺页面" placeholder="在这里粘贴复制的店铺页面内容"></textarea>'+
+      '<input id="shopFiles" type="file" accept=".html,.htm,.mht,.mhtml" multiple aria-label="选择保存的店铺网页">'+
+      '<small class="sub">本机提取商品清单。复制时若丢失链接，请改用网页文件。确认勾选后才会保存。</small></div></details>'+
       '<div id="catalog" hidden class="stack"><div class="between"><b id="storeName"></b><div class="row"><button class="link" id="likely">仅选模组</button><button class="link" id="every">全选</button><button class="link" id="none">清空</button></div></div>' +
       '<div class="between bulkDest"><span>统一设置已勾选项</span><select id="shopDest" aria-label="统一设置已勾选项">' +
       opts(folderOptions(),dest) +
@@ -276,12 +281,21 @@ function shopDialog(url = '', dest = 'want') {
   }
   function lock(on) {
     working = on;
-    urlField.disabled = button.disabled = on;
+    urlField.disabled = button.disabled = id('shopClipboard').disabled = id('shopFiles').disabled = id('readerSetup').disabled = on;
     catalog.querySelectorAll('input,button,select').forEach((b) => (b.disabled = on));
     count();
   }
+  const manual=id('manualShop'),visit=id('visitShop'),clip=id('shopClipboard');
+  function showShopLink(){
+    const shop=parseShop(urlField.value);
+    visit.hidden=!shop;
+    if(shop)visit.href='https://'+shop+'.booth.pm/'+(shop===slug&&next>1?'items?page='+next:'');
+    else visit.removeAttribute('href');
+  }
+  showShopLink();
   urlField.oninput = () => {
     slug = '';
+    showShopLink();
     next = 1;
     catalog.hidden = true;
     button.textContent = '读取店铺';
@@ -326,10 +340,73 @@ function shopDialog(url = '', dest = 'want') {
     list.append(row);
     items.push({ p, box, target });
   }
+  function beginShop(v){
+    items=[];
+    next=1;
+    skipped=duplicates=0;
+    slug=v;
+    list.replaceChildren();
+    catalog.hidden=true;
+    seen=new Set(libraryRows().map(r=>String(r.booth)));
+  }
+  function includeShop(data){
+    for(const p of data.list){
+      if(!/^[1-9]\d{0,9}$/.test(p.id)||p.shopId!==slug||typeof p.title!=='string')continue;
+      if(seen.has(p.id)){duplicates++;continue}
+      seen.add(p.id);
+      append(p);
+    }
+    skipped+=Number(data.excluded)||0;
+    if(items.length){
+      id('storeName').textContent=items[0].p.shop;
+      catalog.hidden=false;
+    }
+    count();
+  }
+  function readCopy(raw){
+    if(raw.length>32*1024*1024)throw Error('请分开导入，每个页面最多 32 MB。');
+    const shop=parseShop(urlField.value);
+    if(!shop)throw Error('请先在上方填写店铺网址。');
+    const data=relayShop(shop,1,unpackBoothPage(raw).html,true);
+    if(slug!==shop||!seen)beginShop(shop);
+    const before=items.length;
+    includeShop(data);
+    id('autoStory').checked=enrich.checked=false;
+    showShopLink();
+    count();
+    msg.textContent='本页新增 '+(items.length-before)+' 件，共 '+items.length+' 件可选，跳过 '+duplicates+' 个重复编号。请核对后加入。';
+    if(items.length)button.textContent='在线读取';
+  }
+  clip.onpaste=e=>{
+    if(working||!e.clipboardData)return;
+    const raw=e.clipboardData.getData('text/html')||e.clipboardData.getData('text/plain');
+    if(!raw)return;
+    e.preventDefault();
+    clip.value='';
+    try{readCopy(raw)}catch(error){msg.textContent=error.message}
+  };
+  id('shopFiles').onchange=async e=>{
+    const el=e.currentTarget,files=Array.from(el.files);
+    if(working||!files.length)return;
+    lock(true);
+    const errors=[];
+    try{
+      for(const file of files){
+        if(signal.aborted)return;
+        try{
+          if(file.size>32*1024*1024)throw Error('单页文件不能超过 32 MB。');
+          const source=await file.text();
+          if(signal.aborted)return;
+          readCopy(source);
+        }catch(error){errors.push(error.message)}
+      }
+      if(errors.length)msg.textContent=(items.length?items.length+' 件可选。':'')+errors.length+' 个文件未导入。'+errors[0];
+    }finally{el.value='';if(!signal.aborted)lock(false)}
+  };
   button.onclick = async () => {
     if (!boothRelay && (!installed() || document.documentElement.dataset.boothShop !== '1')) {
-      if (!installed()) id('readerSetup').click();
-      msg.textContent = '请连接 BOOTH 读取服务或使用读取脚本 v1.2.0 以上版本。';
+      manual.open=true;
+      msg.textContent = '可以直接复制店铺页面，或在导入设置中连接服务。';
       return;
     }
     const v = parseShop(urlField.value);
@@ -337,15 +414,7 @@ function shopDialog(url = '', dest = 'want') {
       msg.textContent = '请复制作者的店铺首页网址，例如 https://example.booth.pm/ 。';
       return;
     }
-    if (slug !== v || !next) {
-      items = [];
-      next = 1;
-      skipped = duplicates = 0;
-      slug = v;
-      list.replaceChildren();
-      catalog.hidden = true;
-      seen = new Set(libraryRows().map((r) => r.booth));
-    }
+    if(slug!==v||!next)beginShop(v);
     lock(true);
     try {
       for (let i = 0; next && i < 80; i++) {
@@ -355,22 +424,7 @@ function shopDialog(url = '', dest = 'want') {
         const data = await fetchReader('/shop/' + slug + '/' + next, signal);
         if (signal.aborted) return;
         if (!Array.isArray(data?.list)) throw Error('未能识别店铺目录。');
-        for (const p of data.list) {
-          if (!/^[1-9]\d{0,9}$/.test(p.id) || p.shopId !== slug || typeof p.title !== 'string')
-            continue;
-          if (seen.has(p.id)) {
-            duplicates++;
-            continue;
-          }
-          seen.add(p.id);
-          append(p);
-        }
-        skipped += Number(data.excluded) || 0;
-        if (items.length) {
-          id('storeName').textContent = items[0].p.shop;
-          catalog.hidden = false;
-        }
-        count();
+        includeShop(data);
         const page = next;
         next = data.more ? page + 1 : 0;
         msg.textContent =
@@ -388,12 +442,14 @@ function shopDialog(url = '', dest = 'want') {
               : '请核对预选结果。');
       }
     } catch (e) {
-      if (!signal.aborted)
-        msg.textContent =
-          '第 ' + next + ' 页 · ' + e.message + (items.length ? ' 已读取的商品仍可导入。' : '');
+      if(!signal.aborted){
+        showShopLink();
+        manual.open=true;
+        msg.textContent='第 '+next+' 页 · '+e.message+(items.length?' 已读取的商品仍可导入。':'');
+      }
     } finally {
       if (!signal.aborted) {
-        button.textContent = next ? '继续读取' : '重新读取';
+        button.textContent = next ? (next===1?'重试':'继续读取') : '重新读取';
         lock(false);
       }
     }

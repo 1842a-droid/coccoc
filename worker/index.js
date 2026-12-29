@@ -28,19 +28,49 @@ h1{font-size:24px}a{display:inline-block;margin-top:14px;background:#6546ab;colo
 class Problem extends Error {
   constructor(message,status=502){super(message);this.status=status}
 }
+// Only follow locale and canonical redirects for the requested public resource.
+function nextPublic(current,location,kind){
+  if(!location)return null;
+  let target;
+  try{target=new URL(location,current)}catch{return null}
+  const source=new URL(current);
+  if(target.origin!==source.origin||target.username||target.password||target.hash)return null;
+  for(const key of target.searchParams.keys()){
+    if(!['page','locale'].includes(key)||target.searchParams.getAll(key).length!==1)return null;
+  }
+  if(target.searchParams.has('locale')&&!/^(ja|en|ko|zh[-_](?:cn|tw|hans|hant))$/i.test(target.searchParams.get('locale')))return null;
+  const simple=p=>p.replace(/^\/(?:ja|en|ko|zh-(?:cn|tw|hans|hant))(?=\/|$)/i,'').replace(/\/+$/,'');
+  const to=simple(target.pathname),from=simple(source.pathname);
+  if(kind==='店铺目录'){
+    if(to!==''&&to!=='/items')return null;
+    if((source.searchParams.get('page')||'1')!==(target.searchParams.get('page')||'1'))return null;
+  }else if(kind==='图片'||to!==from||target.searchParams.has('page'))return null;
+  return target.href;
+}
 async function get(url,kind,limit){
   const ctrl=new AbortController();
   const timer=setTimeout(()=>ctrl.abort(),kind==='正文'?8500:15500);
   try{
-    const response=await fetch(url,{
-      redirect:'manual',signal:ctrl.signal,
-      headers:{'Accept-Language':'ja','Accept':kind==='图片'?'image/*':kind==='商品'?'application/json':'text/html'}
-    });
+    let response;
+    const visited=new Set();
+    while(true){
+      visited.add(url);
+      response=await fetch(url,{
+        redirect:'manual',signal:ctrl.signal,
+        headers:{'Accept-Language':'ja','Accept':kind==='图片'?'image/*':kind==='商品'?'application/json':'text/html'}
+      });
+      if(![301,302,303,307,308].includes(response.status))break;
+      response.body?.cancel().catch(()=>{});
+      const dest=nextPublic(url,response.headers.get('location'),kind);
+      if(!dest)throw new Problem('BOOTH '+kind+'跳到其他页面（HTTP '+response.status+'），请在浏览器打开后复制页面。',403);
+      if(visited.has(dest)||visited.size>=4)throw new Problem('BOOTH '+kind+'重复跳转，请复制公开页面导入。');
+      url=dest;
+    }
     if(response.status!==200){
       response.body?.cancel().catch(()=>{});
       if(response.status===404)throw new Problem(kind+'不存在或未公开。',404);
       if(response.status===429)throw new Problem('BOOTH 限制了访问频率，请稍后再试。',429);
-      if(response.status===403||response.status<400)throw new Problem('BOOTH 要求跳转、登录或验证，请从公开页面手动导入。',403);
+      if(response.status===403||response.status===401)throw new Problem('BOOTH 拒绝了云端的'+kind+'请求（HTTP '+response.status+'）。请在浏览器打开公开页面。',403);
       throw new Problem('BOOTH '+kind+'请求失败（HTTP '+response.status+'）。');
     }
     const mime=(response.headers.get('content-type')||'').split(';')[0].trim().toLowerCase();
@@ -103,7 +133,7 @@ export default {
     if(request.method!=='GET')return unavailable('仅支持读取。',405);
     if(url.pathname==='/')return welcome(url.origin);
     if(url.search||request.headers.get('Origin')!==site)return unavailable('请在幕间手记中使用。',403);
-    if(url.pathname==='/v1/status')return json({reader:'coccoc-booth',version:1});
+    if(url.pathname==='/v1/status')return json({reader:'coccoc-booth',version:1,revision:2});
     const item=url.pathname.match(/^\/v1\/item\/([1-9]\d{0,9})(?:\/image\/([0-9]|[1-3][0-9]))?$/);
     const shop=url.pathname.match(/^\/v1\/shop\/([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\/([1-9]\d{0,3})$/);
     if(!item&&!shop)return unavailable('不支持的请求。',404);

@@ -22,21 +22,24 @@ async function requestRelay(origin,path,signal){
   const cancel=new AbortController(),stop=()=>cancel.abort();
   if(signal?.aborted)throw Error('已取消');
   signal?.addEventListener('abort',stop,{once:true});
-  const timeout=setTimeout(stop,path==='/status'?12000:37000);
+  const timeout=setTimeout(stop,path==='/status'?8500:path.startsWith('/shop/')?22000:37000);
   try{
     const res=await fetch(origin+'/v1'+path,{mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',
       redirect:'error',cache:'no-store',signal:cancel.signal});
     if(!res.ok){
       let problem;
       try{problem=(await res.json())?.error}catch{}
-      throw Error(typeof problem==='string'?problem.slice(0,170):'读取服务返回 HTTP '+res.status+'。');
+      const err=Error(typeof problem==='string'?problem.slice(0,170):'读取服务返回 HTTP '+res.status+'。');
+      err.status=res.status;
+      if(err.message.includes('要求跳转、登录或验证'))err.message='云端收到跳转或拒绝访问，未取得公开资料。';
+      throw err;
     }
     if(path.includes('/image/'))return await res.blob();
     if(!res.headers.get('content-type')?.includes('application/json'))throw Error('地址未运行手记的 BOOTH 服务。');
     return await res.json();
   }catch(e){
     if(signal?.aborted)throw Error('已取消');
-    if(cancel.signal.aborted)throw Error('读取服务超时。请稍后重试或改用手动导入。');
+    if(cancel.signal.aborted)throw Error(path==='/status'?'当前浏览器连接读取服务超时，请切换网络或直接粘贴店铺页面。':'等待 BOOTH 资料超时。');
     if(e.name==='TypeError')throw Error('无法连接读取服务，请核对 Worker 地址、部署状态及当前网络。');
     if(e.name==='SyntaxError')throw Error('读取服务返回格式不正确，请核对部署版本。');
     throw e;
@@ -61,7 +64,7 @@ function relayItem(d,no){
     images:Array.isArray(d.images)?d.images.slice(0,40).map(p=>({thumb:String(p?.thumb||'')})):[]
   };
 }
-function relayShop(slug,page,source){
+function relayShop(slug,page,source,offline=false){
     const base='https://'+slug+'.booth.pm/';
     const template = document.createElement('template');
     template.innerHTML = source;
@@ -70,7 +73,8 @@ function relayShop(slug,page,source){
       seen = new Set();
     let excluded = 0;
     const cards = root.querySelectorAll('[data-item]');
-    if (!cards.length) throw Error('未找到公开的商品列表，请检查店铺网址或访问权限。');
+    const owner=parseShop(root.querySelector('link[rel="canonical"]')?.getAttribute('href')||root.querySelector('[property="og:url"]')?.content);
+    if(owner&&owner!==slug)throw Error('店铺网址和复制的页面不一致。');
     for (const card of cards) {
       let p;
       try {
@@ -83,7 +87,7 @@ function relayShop(slug,page,source){
         !/^[1-9]\d{0,9}$/.test(id) ||
         !p.name ||
         seen.has(id) ||
-        p.shop?.url?.replace(/\/?$/, '/') !== base
+        (p.shop?.url && parseShop(p.shop.url)!==slug)
       )
         continue;
       seen.add(id);
@@ -94,14 +98,46 @@ function relayShop(slug,page,source){
       list.push({
         id,
         title: String(p.name).slice(0, 350),
-        shop: String(p.shop.name || slug).slice(0, 160),
+        shop: String(p.shop?.name || slug).slice(0, 160),
         price: String(p.price ?? '').slice(0, 80),
         variants: boothVariants(p),
         category: String(p.category?.name?.ja || p.category?.name?.en || '').slice(0, 80),
         shopId: slug,
       });
     }
-    if (!seen.size) throw Error('无法识别这页的商品，未导入。');
+    // Copied selections often omit data-item but retain links to the products.
+    const shop=(root.querySelector('h1')?.textContent.trim()||root.querySelector('title')?.textContent.replace(/\s*-\s*BOOTH\s*$/i,'').trim()||list[0]?.shop||slug).slice(0,160);
+    const numberOf=a=>{
+      try{
+        const u=new URL(a.getAttribute('href'),base);
+        if(![slug+'.booth.pm','booth.pm'].includes(u.hostname))return '';
+        return parseNo(u.href);
+      }catch{return ''}
+    };
+    for(const anchor of root.querySelectorAll('a[href*="/items/"]')){
+      const id=numberOf(anchor);
+      if(!id||seen.has(id))continue;
+      let card=anchor;
+      for(let i=0;i<6&&card.parentElement;i++){
+        const row=card.parentElement;
+        if(row.matches('body,html,main')||row.childElementCount>25)break;
+        const links=Array.from(row.querySelectorAll('a[href*="/items/"]'));
+        if(links.length>10||links.some(a=>numberOf(a)&&numberOf(a)!==id))break;
+        card=row;
+        if(row.matches('li,article,[data-item]'))break;
+      }
+      const text=card.textContent.normalize('NFKC').trim();
+      if(/R[- ]?18\b/i.test(text)){seen.add(id);excluded++;continue}
+      const title=Array.from(card.querySelectorAll('a[href*="/items/"]')).filter(a=>numberOf(a)===id)
+        .map(a=>a.textContent.trim()).find(t=>t&&!/^(¥|￥|https?:)/.test(t))||
+        anchor.getAttribute('title')||anchor.querySelector('img')?.alt||anchor.textContent.trim();
+      if(!title||/^https?:/i.test(title))continue;
+      const price=text.match(/¥\s*\d[\d,]*(?:\s*[~〜～-]\s*¥?\s*\d[\d,]*)?|\d[\d,]*\s*円|無料/)?.[0]||'';
+      list.push({id,title:title.slice(0,350),shop,shopId:slug,price,variants:[],category:/TRPG/i.test(text)?'TRPG':''});
+      seen.add(id);
+    }
+    if(!seen.size)throw Error('未识别到带编号的商品。请全选网页后复制，或导入保存的 HTML / MHTML 文件。');
+    if(offline)return {list,more:false,excluded};
     const next = root.querySelector('a[rel~="next"]')?.getAttribute('href');
     let more = false;
     if (next) {
@@ -120,7 +156,14 @@ async function relayReader(path,signal){
     progress.hidden=false;
   }
   try{
-    const data=await requestRelay(boothRelay,path,signal);
+    const origin=boothRelay;
+    if(shop&&path.endsWith('/1')){
+      if(progress)progress.textContent='正在连接读取服务…';
+      const state=await requestRelay(origin,'/status',signal);
+      if(state?.reader!=='coccoc-booth'||state.version!==1)throw Error('读取服务地址或版本不正确。');
+      if(progress)progress.textContent='服务已连接，正在读取店铺目录…';
+    }
+    const data=await requestRelay(origin,path,signal);
     if(image)return data;
     const [,kind,ref,page]=path.split('/');
     if(kind==='shop')return relayShop(ref,Number(page),data?.html||'');

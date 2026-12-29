@@ -167,8 +167,23 @@ function monitorReader(controller) {
   controller.signal.addEventListener('abort', () => observer.disconnect(), { once: true });
   update();
 }
+const scriptReaders=new WeakSet();
 async function fetchReader(path, signal) {
-  if(boothRelay)return relayReader(path,signal);
+  if(boothRelay){
+    const ds=document.documentElement.dataset;
+    const shop=path.startsWith('/shop/');
+    const canRead=ds.boothReader==='1'&&ds.boothReaderProtocol==='2'&&(shop?ds.boothShop:ds.boothVariants)==='1';
+    if(!canRead)return relayReader(path,signal);
+    if(!scriptReaders.has(signal)){
+      try{return await relayReader(path,signal)}
+      catch(e){
+        if(signal?.aborted||e.status===404||e.status===429)throw e;
+        if(signal)scriptReaders.add(signal);
+      }
+    }
+    const status=id('connection');
+    if(status)status.textContent='云端读取失败，已切换至本机脚本';
+  }
   if (!installed()) throw Error(notRunning);
   if (signal?.aborted) throw Error('已取消');
   const key = crypto.randomUUID(),
@@ -238,7 +253,7 @@ async function fetchReader(path, signal) {
     throw Error('图片格式不支持');
   return (await fetch(data)).blob();
 }
-function webpage(raw) {
+function unpackBoothPage(raw,withImages=false) {
   let attachments = new Map();
   if (/multipart\/related/i.test(raw.slice(0, 3500))) {
     let token = raw.slice(0, 3500).match(/boundary=["']?([^"'\r\n;]+)/i)?.[1];
@@ -259,7 +274,7 @@ function webpage(raw) {
         } else if (/base64/i.test(headers))
           html = new TextDecoder().decode(Uint8Array.from(atob(body), (b) => b.charCodeAt(0)));
         else html = body;
-      } else if (/^image\/(jpeg|png|gif|webp)$/i.test(type) && /base64/i.test(headers)) {
+      } else if (withImages && /^image\/(jpeg|png|gif|webp)$/i.test(type) && /base64/i.test(headers)) {
         let src = headers.match(/content-location:\s*([^\s]+)/i)?.[1];
         if (src?.startsWith('https://booth.pximg.net/'))
           attachments.set(src, 'data:' + type + ';base64,' + body.replace(/\s/g, ''));
@@ -267,6 +282,10 @@ function webpage(raw) {
     }
     raw = html;
   }
+  return {html:raw,attachments};
+}
+function webpage(source) {
+  const {html:raw,attachments}=unpackBoothPage(source,true);
   const template = document.createElement('template');
   template.innerHTML = raw;
   const root = template.content,
