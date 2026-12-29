@@ -3,7 +3,7 @@
 const syncLimit=128*1024*1024;
 function syncSnapshot(){
   return {format:'interlude-1',folders:checkTree(folders),labels:validStars(labels),
-    authorStars:validStars(authorStars),records:local.filter(r=>!r.demo).map(r=>({...normalize(r),shared:false}))};
+    authorStars:validStars(authorStars),authorNotes:validNotes(authorNotes),records:local.filter(r=>!r.demo).map(r=>({...normalize(r),shared:false}))};
 }
 function compareSnapshot(data){
   if(data?.format!=='interlude-1'||!Array.isArray(data.records)||data.records.length>25000||
@@ -27,6 +27,7 @@ function compareSnapshot(data){
     incoming.push({r,kind,prev});
   }
   return {incoming,counts,folders:merged,authorStars:unique([...authorStars,...validStars(data.authorStars)]),
+    authorNotes:{...validNotes(data.authorNotes),...authorNotes},
     labels:unique([...labels,...validStars(data.labels)])};
 }
 async function applySnapshot(plan,chosen){
@@ -34,10 +35,10 @@ async function applySnapshot(plan,chosen){
     if(prev?.image&&!r.image&&!r.design)return {...r,image:prev.image};
     return r;
   });
-  const next={local:mergeLocal(changes),folders:plan.folders,labels:plan.labels,authorStars:plan.authorStars};
+  const next={local:mergeLocal(changes),folders:plan.folders,labels:plan.labels,authorStars:plan.authorStars,authorNotes:plan.authorNotes||authorNotes};
   // Keep a single local rollback copy in the same transaction.
-  await write({...next,preSync:{local,folders,labels,authorStars,removed}});
-  ({local,folders,labels,authorStars}=next);
+  await write({...next,preSync:{local,folders,labels,authorStars,authorNotes,removed}});
+  ({local,folders,labels,authorStars,authorNotes}=next);
   onlineView=false;
   return changes.length;
 }
@@ -308,7 +309,7 @@ function syncDevices(invite=''){
       const old=await read('preSync');
       if(!old||!state.isConnected)return;
       await write({...old,preSync:null});
-      ({local,folders,labels,authorStars,removed}=old);
+      ({local,folders,labels,authorStars,removed}=old);authorNotes=validNotes(old.authorNotes||authorNotes);
       closeModal();reset();toast('已恢复合并前的记录');
     }catch(e){error(e)}
   };

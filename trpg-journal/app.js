@@ -59,65 +59,6 @@ const esc = (s) =>
 const uid = () => crypto.randomUUID(),
   today = () =>
     new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-const sample = [
-  [
-    '群星沉眠之夜',
-    '2026-05-23',
-    'PL',
-    4,
-    5,
-    '双人 · 秘匿',
-    '夏夜，你们收到了两张没有署名的车票。终点是一座十年前便已废弃的海边车站。',
-    '最喜欢站台上交换秘密的那一幕。明明都知道末班车快来了，两个人却谁也不肯先把话说完。',
-    '2PL',
-  ],
-  [
-    '春日来信',
-    '2026-04-19',
-    'KP',
-    6,
-    4,
-    '青春 · 校园',
-    '毕业典礼前一天，空无一人的教室里出现了四封信。寄件人填的都是十年后的自己。',
-    '四个人读信时的反应完全不同。带团时可以给毕业留言多留些时间，这桌最后写了整整一页。',
-    '4PL',
-  ],
-  [
-    '雾中回廊',
-    '2026-03-12',
-    'PL',
-    5,
-    4,
-    '推理 · 悬疑',
-    '迷雾笼罩着旧宅。每当整点钟声响起，长廊尽头就会多出一扇门。',
-    '线索藏在不同人的证词里，复盘时才发现自己从第一幕就在帮凶手圆谎。',
-    '3PL',
-  ],
-
-  ['落日航线','2026-02-17','PL',3,4.5,'双人 · 公路片','在日落之前，沿着海岸线找到那座停运的电台。','沿海公路的最后一段很适合放慢节奏。','2PL'],
-  ['紫藤花未眠','','',0,0,'校园 · 秘匿','每到深夜，旧校舍里的紫藤就会开花。','','4PL'],
-  ['深海来客','','',0,0,'推理 · 深海','你们从海底研究站收到了来自陆地的求救信号。','','3PL'],
-].map(([title, date, role, hours, rating, tags, story, review, players], i) => ({
-  title,
-  date,
-  role,
-  hours: hours?String(hours):'',
-  rating:i===1?4.5:rating,
-  tags,
-  story,
-  review,
-  players,
-
-  groups: i<4?[role,'played',...(i===2?['bought']:[])]:[i===4?'want':'bought'],
-  creator:['深蓝观测所','四月通信','林间书屋','海盐放映室','花时社','蓝鲸电台'][i],
-  price:['¥ 800','¥ 500','¥ 1,200','¥ 600','¥ 400','¥ 750'][i],
-  updated:6-i,
-  demo: true,
-  id: 'example' + i,
-  system: 'CoC 6版',
-  fav: i === 0 || i === 3,
-  design: i,
-}));
 const defaults = {
   name: '幕间手记',
   view: 'grid',
@@ -347,7 +288,7 @@ function coverHTML(x) {
     : '<canvas class="cover" width="900" height="494" aria-hidden="true"></canvas>';
 }
 function scope() {
-  return onlineView ? published : examples ? sample.map(x=>({...x,groups:cleanGroups(x.groups)})) : records();
+  return onlineView ? published : records();
 }
 function sorted(arr) {
   return [...arr].sort((a, b) => {
@@ -365,18 +306,16 @@ function sorted(arr) {
 }
 let coverObserver;
 function render() {
-  examples=!onlineView&&!records().length&&!removed.length&&prefs.showDemo&&pubOK;
+  examples=false;
   const all=scope(), rows=shown();
   for(const k of selected)if(!all.some(x=>x.id===k))selected.delete(k);
   const hours=all.reduce((n,x)=>n+(Number(x.hours)||0),0);
   id('journalName').textContent=prefs.name;
   id('counts').textContent=`${all.length} 个模组　·　${+hours.toFixed(1)} 小时`;
   renderRail(rows);
-  id('demoBar').hidden = !(examples || onlineView);
-  $('#demoBar span').textContent = onlineView
-    ? '访客视图 · 仅显示已上传的公开记录'
-    : '虚构示例 · 新建模组后自动隐藏';
-  id('hideDemo').textContent = onlineView ? '返回本机' : '隐藏示例';
+  id('demoBar').hidden = !onlineView;
+  $('#demoBar span').textContent = '访客视图 · 仅显示已上传的公开记录';
+  id('hideDemo').textContent = '返回本机';
   for (let v of ['grid', 'list']) id(v).classList.toggle('active', prefs.view === v);
   const cards = id('cards');
   coverObserver?.disconnect();
@@ -434,10 +373,7 @@ function render() {
     c.querySelector('.heart').onclick = (e) => {
       e.stopPropagation();
       if (onlineView) return toast('访客预览下无法修改收藏');
-      if (x.demo) {
-        sample.find(y=>y.id===x.id).fav = !x.fav;
-        render();
-      } else saveOne({ ...x, fav: !x.fav }).catch(fail);
+      saveOne({ ...x, fav: !x.fav }).catch(fail);
     };
     cards.append(c);
   }
@@ -452,11 +388,7 @@ function render() {
   }
 }
 id('hideDemo').onclick = () => {
-  if (onlineView) onlineView = false;
-  else {
-    prefs.showDemo = false;
-    write({ prefs }).catch(fail);
-  }
+  onlineView = false;
   reset();
 };
 id('home').onclick = () => {
@@ -644,7 +576,6 @@ function edit(src,quick=false,pickup=null) {
       '<div class="coverActions minor"><button type="button" class="link" id="prevCover" hidden>‹ 上一张</button><button type="button" class="link" id="nextCover" hidden>下一张 ›</button><button type="button" class="link" id="undoCover" hidden>还原</button><button type="button" class="link" id="uploadLinkArt">上传图片</button><button type="button" class="link" id="clearImg">移除</button></div>'+
       '</div></details><div class="row">'+
       check('ffav', '收藏模组', x.fav) +
-      check('fshared', '加入公开清单', x.shared) +
       '</div>'+
       '<div class="formEnd">' +
       (!fresh ? '<button type="button" id="del" class="link red">删除记录</button>' : '') +
@@ -805,7 +736,6 @@ function edit(src,quick=false,pickup=null) {
       x.shop = '';
       x.shopId = '';
     }
-    x.shared = id('fshared').checked;
     x.fav = id('ffav').checked;
     if(x.image)x.design=0;
     const boothNumber=parseNo(x.booth);
@@ -844,7 +774,6 @@ function edit(src,quick=false,pickup=null) {
   };
 }
 
-const uploadBase = 'https://github.com/1842a-droid/coccoc/upload/gh-pages/trpg-journal';
 function applyPrefs() {
   let s = document.documentElement.style;
   s.setProperty('--cols', prefs.cols);
@@ -866,7 +795,6 @@ function applyPrefs() {
       k,
       prefs.name +
         records()
-          .concat(sample)
           .map((x) => x.title)
           .join(''),
     ),
@@ -937,8 +865,7 @@ id('settings').onclick = () => {
       '<div class="row">强调色 <input type="color" id="accent" value="' +
       prefs.accent +
       '"></div>' +
-      check('demoCheck', '没有记录时预览虚构示例', prefs.showDemo) +
-      '<p class="sub">标题、网站字体、强调色与默认视图会随公开文件一起导出。示例和长图排版偏好仅在本机保留。</p><button class="primary">保存设置</button></form>',
+      '<p class="sub">标题、网站字体、强调色与默认视图会随公开文件一起导出。长图排版偏好仅在本机保留。</p><button class="primary">保存设置</button></form>',
   );
   id('configTranslation').onclick=()=>openTranslationSettings(()=>{
     id('configTranslation').querySelector('span').textContent=translatorLabel()+' ›';
@@ -952,7 +879,6 @@ id('settings').onclick = () => {
       titleFont: +id('titleFont').value,
       bodyFont: +id('bodyFont').value,
       accent: id('accent').value,
-      showDemo: id('demoCheck').checked,
     });
     try {
       await write({ prefs: a });
@@ -974,7 +900,7 @@ id('data').onclick = () => {
       folders.length +
       ' 项 · 收藏作者 ' +
       authorStars.length +
-      ' 位</h3><div class="note warn">完整备份包含模组、文件夹、标签、排版方案、收藏作者、封面和个人偏好。请自己保管，不要上传到公开仓库。</div><p class="sub">记录保存在当前浏览器，换设备、清除站点数据或更换网址之前，请先导出。支持导入旧版「幕间手记.json」。相同记录 ID 保留本机版本，新导入的记录默认不公开。</p><div class="two"><button id="backup">' +
+      ' 位</h3><div class="note warn">完整备份包含模组、文件夹、标签、排版方案、收藏作者、作者备注、封面和个人偏好。请自己保管，不要上传到公开仓库。</div><p class="sub">记录保存在当前浏览器，换设备、清除站点数据或更换网址之前，请先导出。支持导入旧版「幕间手记.json」。相同记录 ID 保留本机版本，新导入的记录默认不公开。</p><div class="two"><button id="backup">' +
       icon('export') +
       '完整备份</button><button id="import">导入备份</button></div><input id="json" hidden type="file" accept=".json,application/json">' +
       check('styles', '同时恢复新版备份中的网站设置', false) +
@@ -990,6 +916,7 @@ id('data').onclick = () => {
         posterPrefs,
         theme: currentTheme(),
         authorStars,
+        authorNotes,
         records: libraryRows(),
       }),
       '仅本机-幕间完整备份-' + today() + '.json',
@@ -1035,11 +962,12 @@ id('data').onclick = () => {
       ) return;
       const next={
         local:[...fresh,...local],removed:removed.filter(k=>!fresh.some(x=>x.id===k)),
-        authorStars:unique([...authorStars,...starred]),folders:merged,labels:combined,layouts:plans
+        authorStars:unique([...authorStars,...starred]),folders:merged,labels:combined,layouts:plans,
+        authorNotes:{...(full?validNotes(data.authorNotes):{}),...authorNotes}
       };
       if(style){ next.prefs=cleanPrefs(data.prefs);next.posterPrefs=cleanPoster(data.posterPrefs) }
       await write(next);
-      ({local,removed,authorStars,folders,labels,layouts}=next);
+      ({local,removed,authorStars,folders,labels,layouts,authorNotes}=next);
       onlineView=false;
       if(style){
         prefs=next.prefs;posterPrefs=next.posterPrefs;
@@ -1054,81 +982,6 @@ id('data').onclick = () => {
     }
   };
 };
-function publication() {
-  const rows = sorted(records());
-  modal(
-    '公开管理',
-    '<div class="stack"><div class="between"><h3 id="pubCount"></h3><button class="link" id="visit">查看线上版本 ↗</button></div>' +
-      '<div class="note">只导出勾选的模组，包含封面、标签、标价、编号、署名与简评。文件夹、原文副本和购买备注不公开。请先检查剧透和转载许可。未勾选的本机内容不会写进公开文件。</div>' +
-      '<div class="checklist">' +
-      (rows
-        .map(
-          (x, i) =>
-            '<label class="check"><input type="checkbox" data-index="' +
-            i +
-            '" ' +
-            (x.shared ? 'checked' : '') +
-            '>' +
-            esc(x.title) +
-            '<small>' +
-            esc(x.date) +
-            '</small></label>',
-        )
-        .join('') || '<p class="sub">暂无真实记录，示例不会公开。</p>') +
-      '</div>' +
-      '<p class="sub">① 保存清单，下载 <b>published.json</b>。<br>② 在 GitHub 上传页用同名文件替换旧版，提交后等待 Pages 更新。访客只会看到已上传的版本。以后取消公开也要重新上传，Git 历史仍会保留旧版本。</p>' +
-      '<div class="formEnd compact"><button id="keep">仅保存清单</button><button class="primary" id="release">① 下载公开文件</button></div><a class="btn" id="uploadLink" href="' +
-      uploadBase +
-      '" target="_blank" rel="noopener">② 打开 GitHub 上传目录 ↗</a><div class="sub" id="pubState"></div></div>',
-  );
-  const choices = $$('.checklist input');
-  function count() {
-    let n = choices.filter((c) => c.checked).length;
-    id('pubCount').textContent = '公开清单 · ' + n + ' / ' + rows.length + ' 篇';
-  }
-  choices.forEach((c) => (c.onchange = count));
-  count();
-  id('visit').onclick = () => {
-    if (!pubOK) return toast('尚未读取到线上版本');
-    onlineView = true;
-    reset();
-    closeModal();
-  };
-  async function commitList(downloadFile) {
-    let changed = rows
-      .filter((x, i) => x.shared !== choices[i].checked)
-      .map((x) => ({ ...x, shared: !x.shared }));
-    if (changed.length)
-      await save([...changed, ...local.filter((r) => !changed.some((x) => x.id === r.id))]);
-    if (!downloadFile) {
-      toast('清单已保存，线上版本未改变');
-      return;
-    }
-    if (!pubOK) throw Error('未成功读取线上版本，请联网刷新后再导出');
-    let selected = records()
-      .filter((r) => r.shared)
-      .map(r=>{const {buyNote,sourceStory,groups,variants,variantKey,...entry}=normalize(r);return {...entry,groups:[]}});
-    if (!selected.length && !confirm('清单为空，上传将清空线上展示。确定下载吗？')) return;
-    let blob = asJSON({
-      version: 2,
-      settings: { ...cleanPrefs(prefs), showDemo: false },
-      records: selected,
-    });
-    download(blob, 'published.json');
-    id('pubState').textContent =
-      '已生成 ' +
-      selected.length +
-      ' 篇，' +
-      (blob.size / 1048576).toFixed(2) +
-      ' MB。' +
-      (blob.size > 24 * 1048576
-        ? '文件较大，请通过本地 Git 提交，或减少公开封面。'
-        : '请确认上传文件名为 published.json。');
-  }
-  id('keep').onclick = () => commitList(false).catch(fail);
-  id('release').onclick = () => commitList(true).catch(fail);
-}
-id('publish').onclick = publication;
 id('poster').onclick = () => studio();
 async function boot() {
   let msg = [],
@@ -1139,9 +992,11 @@ async function boot() {
     await loadLocalKeys();
 
     let groupData,tagData,planData;
-    [local, removed, stored, posterPrefs, authorStars,groupData,tagData,planData] = await Promise.all(
-      ['local','removed','prefs','posterPrefs','authorStars','folders','labels','layouts'].map(read)
+    let noteData;
+    [local, removed, stored, posterPrefs, authorStars,groupData,tagData,planData,noteData] = await Promise.all(
+      ['local','removed','prefs','posterPrefs','authorStars','folders','labels','layouts','authorNotes'].map(read)
     );
+    authorNotes=validNotes(noteData);
     folders=checkTree(groupData);labels=validStars(tagData);layouts=safeLayouts(planData);
     authorStars = validStars(authorStars);
     local = (local || []).map(x=>normalize(x));

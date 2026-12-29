@@ -1,6 +1,31 @@
 'use strict';
 let byAuthor = '',
-  authorStars = [];
+  authorStars = [],
+  authorNotes = {};
+// Private notes about an author, keyed by the author name. Never published.
+function validNotes(v){
+  const out={};
+  if(v&&typeof v==='object'&&!Array.isArray(v))
+    for(const [k,t] of Object.entries(v))
+      if(typeof k==='string'&&k.trim()&&typeof t==='string'&&t.trim())out[k.trim().slice(0,160)]=t.trim().slice(0,2000);
+  return out;
+}
+async function editAuthorNote(name){
+  if(onlineView||!name)return false;
+  const text=prompt('作者备注 · '+name+'\n（仅本机保存，留空则删除）',authorNotes[name]||'');
+  if(text===null)return false;
+  const next={...authorNotes};
+  if(text.trim())next[name]=text.trim().slice(0,2000);else delete next[name];
+  await write({authorNotes:next});
+  authorNotes=next;
+  toast(text.trim()?'已保存作者备注':'已删除作者备注');
+  return true;
+}
+function noteButton(name){
+  if(onlineView)return '';
+  const has=!!authorNotes[name];
+  return '<button type="button" class="link noteBtn" title="'+(has?'编辑':'添加')+'作者备注">'+(has?'备注 ✎':'+ 备注')+'</button>';
+}
 const isShelf = (value) => value === 'want' || value === 'bought';
 const validShop = (s) => typeof s === 'string' && /^[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/.test(s);
 const currentTheme = () => (document.documentElement.dataset.theme === 'night' ? 'night' : 'day');
@@ -105,15 +130,32 @@ function creatorLine(x, full = false) {
     esc(x.creator) +
     '</button>' +
     authorButton(x.creator) +
+    (full ? noteButton(x.creator) : '') +
     (full && x.shopId
       ? '<a class="linkout" target="_blank" rel="noopener" href="https://' +
         x.shopId +
         '.booth.pm/">店铺 ↗</a>'
       : '') +
-    '</div>'
+    '</div>' +
+    (full && !onlineView && authorNotes[x.creator] ? '<p class="sub authorNote">' + esc(authorNotes[x.creator]) + '</p>' : '')
   );
 }
 function bindAuthor(root, x) {
+  const note = root.querySelector('.noteBtn');
+  if (note)
+    note.onclick = async (e) => {
+      e.stopPropagation();
+      try {
+        if (!(await editAuthorNote(x.creator))) return;
+        note.outerHTML = noteButton(x.creator);
+        const old = root.querySelector('.authorNote');
+        const text = authorNotes[x.creator];
+        if (old && text) old.textContent = text;
+        else if (old) old.remove();
+        else if (text) root.querySelector('.credit')?.insertAdjacentHTML('afterend', '<p class="sub authorNote">' + esc(text) + '</p>');
+        bindAuthor(root, x);
+      } catch (err) { fail(err); }
+    };
   const author = root.querySelector('.writer'),
     pin = root.querySelector('.pin');
   if (author)
@@ -172,7 +214,9 @@ function authorDialog() {
         '</span><small>' +
         (tally.get(v) || 0) +
         '</small></button>' +
-        authorButton(v);
+        noteButton(v) +
+        authorButton(v) +
+        (authorNotes[v] && !onlineView ? '<p class="sub authorNote">' + esc(authorNotes[v]) + '</p>' : '');
       row.querySelector('.chooseWriter').onclick = () => choose('=' + v);
       const shop = onlineView
         ? ''
@@ -187,6 +231,8 @@ function authorDialog() {
       }
       const pin = row.querySelector('.pin');
       if (pin) pin.onclick = () => toggleAuthor(v).then(redraw).catch(fail);
+      const nb = row.querySelector('.noteBtn');
+      if (nb) nb.onclick = () => editAuthorNote(v).then(redraw).catch(fail);
       list.append(row);
     }
     if (!authors.length) list.textContent = '暂无符合条件的作者';

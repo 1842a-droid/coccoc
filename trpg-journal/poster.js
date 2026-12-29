@@ -68,7 +68,17 @@ async function loadFace(i, text = '幕间手记') {
   if (!result.length) throw Error('未找到该字体');
 }
 
-const templates=['书页','留白','笺纸','侧栏','墨夜','横版','星图夜航','樱色邮戳','薄荷手账','剧院票根','侦探卷宗','藤花信笺','暗房胶片','海岸画报'];
+const templates=['书页','留白','笺纸','侧栏','墨夜','横版','星图夜航','樱色邮戳','薄荷手账','剧院票根','侦探卷宗','藤花信笺','暗房胶片','海岸画报',
+  '通栏','满版画报','目录','夜读','米白'];
+// Full-bleed themes: entries span the whole width, sit directly under the
+// heading and are separated by hairlines instead of margins.
+const bleeds={
+  14:{fg:'#1c1d22',muted:'#686974',rule:'#e4e4ea',head:'band'},
+  15:{fg:'#1f1e1c',muted:'#6f6b64',rule:'#e6e1d8',head:'band',edge:true},
+  16:{fg:'#1c1d22',muted:'#686974',rule:'#e4e4ea',head:'line',side:true},
+  17:{fg:'#f2f0eb',muted:'#a6a5ad',rule:'#313238',head:'band',dark:true},
+  18:{fg:'#2b2722',muted:'#776e63',rule:'#ddd3c2',head:'line'}
+};
 const prints=[
   ['#fffefa','#eae8e3','#97463d'],['#ffffff','#eeeeee','#333c42'],
   ['#f9f4e9','#e8e1d5','#936244'],['#f5f5f0','#dcded9','#527264'],
@@ -76,7 +86,10 @@ const prints=[
   ['#202d50','#101932','#ecd298'],['#fff9f6','#f4dfe1','#b55b70'],
   ['#f4fbf7','#d5e9e1','#327365'],['#fff6dd','#712b3a','#98394c'],
   ['#ece3cd','#3a4141','#974637'],['#fdfaff','#e1dbef','#8463ab'],
-  ['#27272a','#161519','#f6ae73'],['#fffdf1','#91cfd2','#1d7088']
+  ['#27272a','#161519','#f6ae73'],['#fffdf1','#91cfd2','#1d7088'],
+  ['#ffffff','#ffffff','#33507a'],['#faf8f4','#faf8f4','#9a3b33'],
+  ['#ffffff','#ffffff','#2f6a5b'],['#17181b','#17181b','#e2b26c'],
+  ['#f6f1e7','#f6f1e7','#8c4a32']
 ];
 function decorate(c,card,t,ink,bg){
   const {x,y,h}=card;
@@ -227,12 +240,14 @@ async function planPoster(rows, p, name, alive) {
     commands = [],
     cards = [];
 
-  const t=p.template,
-    dark=[4,6,12].includes(t),
+  const t=p.template,B=bleeds[t],
+    dark=[4,6,12].includes(t)||!!B?.dark,
     simple=t===1, note=[2,7,11].includes(t),
-    ticket=[3,9].includes(t), side=[5,10,12,13].includes(t);
+    ticket=[3,9].includes(t), side=[5,10,12,13].includes(t)||!!B?.side;
   const [paper,bg]=prints[t];
-  const fg=dark?'#f8f3ec':'#292735',muted=dark?'#cac8d7':'#696772',accent=p.color;
+  const fg=B?B.fg:dark?'#f8f3ec':'#292735',muted=B?B.muted:dark?'#cac8d7':'#696772',accent=p.color;
+  const lightInk=h=>{const v=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));return .2126*v[0]+.7152*v[1]+.0722*v[2]<165};
+  const headH=B&&p.head?132:0;
   const cols = Math.min(p.columns, rows.length),
     w = 1080 * cols,
     maxH = Array(cols).fill(30);
@@ -267,7 +282,16 @@ async function planPoster(rows, p, name, alive) {
       y += lh;
     }
   }
-  if (p.head) {
+  if (B&&p.head) {
+    const band=B.head==='band',ink=band?(lightInk(accent)?'#ffffff':'#17171b'):fg;
+    rect(0,0,w,headH,band?accent:paper);
+    if(!band)rect(0,headH-5,w,5,accent);
+    text(name,60,66,font(46,p.titleFont,true),ink,'left',w-420);
+    text('TRPG JOURNAL  ·  '+String(rows.length).padStart(2,'0'),w-60,68,'22px Georgia,serif',band?ink:accent,'right');
+    maxH.fill(headH);
+  } else if (B) {
+    maxH.fill(0);
+  } else if (p.head) {
     rect(0, 0, w, 145, paper);
     text(name, 76, 74, font(44, p.titleFont, true), fg, 'left', w - 440);
     text(
@@ -283,15 +307,23 @@ async function planPoster(rows, p, name, alive) {
   for (let [index, r] of rows.entries()) {
     if (!alive()) return null;
     let col = maxH.indexOf(Math.min(...maxH));
-    x = col * 1080 + 30;
+    x = col * 1080 + (B ? 0 : 30);
     y = maxH[col];
     const start = y,
-      left = x + (ticket ? 137 : 68),
-      right = x + 952,
+      left = x + (B ? 60 : ticket ? 137 : 68),
+      right = x + (B ? 1020 : 952),
       content = right - left;
+    if (B && start > headH + 1) rect(x, start, 1080, 1.5, B.rule);
+    const numberRow = () => {
+      text('Nº ' + String(index + 1).padStart(2, '0'), left, y + 42, 'italic 28px Georgia,serif', accent);
+      if (p.meta && r.date) text(r.date.replaceAll('-', ' . '), right, y + 42, '24px Georgia,serif', muted, 'right');
+      y += 82;
+    };
     const current = { x, y: start, h: 0 };
     cards.push(current);
-    if (ticket) {
+    if (B) {
+      if (!B.edge) numberRow();
+    } else if (ticket) {
       rect(x + 90, y + 64, 2, 86, accent);
       text(
         String(index + 1).padStart(2, '0'),
@@ -303,7 +335,7 @@ async function planPoster(rows, p, name, alive) {
         60,
       );
     }
-    if (!simple) {
+    if (!simple && !B) {
       if (!ticket)
         text(
           'Nº  ' + String(index + 1).padStart(2, '0'),
@@ -322,15 +354,15 @@ async function planPoster(rows, p, name, alive) {
           'right',
         );
       y += 110;
-    } else y += 65;
+    } else if (!B) y += 65;
     const hasImg = !!r.image && p.cover !== 'none';
     let titleLeft = left,
       titleWidth = content,
       minY = y;
     if (!hasImg && p.cover !== 'none') {
-      const X = left,
+      const X = B?.edge ? x : left,
         Y = y;
-      const width=side?342:content,height=Math.round(width*494/900);
+      const width=B?.edge?1080:side?342:content,height=Math.round(width*494/900);
       op(Y, height, (c) => {
         let mini = document.createElement('canvas');
         mini.width = 900;
@@ -338,16 +370,16 @@ async function planPoster(rows, p, name, alive) {
         drawType(mini, r, p.titleFont, index);
         c.drawImage(mini, X, Y, width, height);
       });
-      if(side){titleLeft+=370;titleWidth-=370;minY=y+height+16}else y+=height+37;
+      if(side){titleLeft+=370;titleWidth-=370;minY=y+height+16}else y+=height+(B?.edge?0:B?30:37);
     }
     if (hasImg) {
       let img = await picture(r.image);
       if (!alive()) return null;
       const iw = img.naturalWidth,
         ih = img.naturalHeight,
-        ww = side ? 315 : content,
+        ww = B?.edge ? 1080 : side ? 315 : content,
         hh = p.cover === 'full' ? Math.max(1, Math.round((ww * ih) / iw)) : side ? 270 : 424;
-      let X = left,
+      let X = B?.edge ? x : left,
         Y = y,
         src = r.image;
       op(Y, hh, async (c) => {
@@ -371,8 +403,9 @@ async function planPoster(rows, p, name, alive) {
         titleLeft += 346;
         titleWidth -= 346;
         minY = y + hh + 21;
-      } else y += hh + 37;
+      } else y += hh + (B?.edge ? 0 : B ? 30 : 37);
     }
+    if (B?.edge) numberRow();
     if (simple && p.meta && r.date) {
       text(r.date, titleLeft, y + 17, '24px monospace', muted);
       y += 55;
@@ -451,7 +484,7 @@ async function planPoster(rows, p, name, alive) {
       y += 52;
     }
     y = Math.max(minY, y) + 26;
-    if (!simple) rect(left, y, content, 1.5, dark ? '#555953' : '#dbd7cb');
+    if (!simple) rect(left, y, content, B ? 1 : 1.5, B ? B.rule : dark ? '#555953' : '#dbd7cb');
     for (let [key, label] of [
       ['story', '模组概要'],
       ['review', '个人简评'],
@@ -478,14 +511,17 @@ async function planPoster(rows, p, name, alive) {
       y += 32;
       flow('— ' + r.author, left, content, 28, 44, p.bodyFont, muted);
     }
-    y += 62;
+    y += B ? 46 : 62;
     current.h = y - start;
-    maxH[col] = y + 30;
+    maxH[col] = B ? y : y + 30;
   }
   const h = Math.ceil(Math.max(...maxH));
   async function paint(c, top, bottom) {
     c.fillStyle = bg;
     c.fillRect(0, top, w, bottom - top);
+    if (B) {
+      for (let k = 1; k < cols; k++) { c.fillStyle = B.rule; c.fillRect(k * 1080 - 1, Math.max(top, headH), 2, bottom - Math.max(top, headH)); }
+    } else {
     c.fillStyle = paper;
     for (let r of cards)
       if (r.y < bottom && r.y + r.h >= top) {
@@ -494,6 +530,7 @@ async function planPoster(rows, p, name, alive) {
         c.fill();
         if(t>=6)decorate(c,r,t,accent,bg);
       }
+    }
     for (let cmd of commands)
       if (cmd.y < bottom && cmd.y + cmd.h >= top) {
         c.save();
@@ -613,12 +650,11 @@ function studio(one) {
   const ranges=[
     ...(one?[['one','当前模组']]:[]),
     ...(selected.size?[['picked','已勾选的模组']]:[]),
-    ['filtered','当前分组与筛选'],['all','全部模组'],['public','仅公开清单']
+    ['filtered','当前分组与筛选'],['all','全部模组']
   ];
   const bools=['price','head','meta','rating','tags','story','review'];
   const titleFor=(range,r)=>{
     if(range==='all')return '全部模组';
-    if(range==='public')return '公开清单';
     if(currentFolder()&&r.every(x=>visibleSource().some(y=>y.id===x.id)))return groupName();
     if(range==='filtered'&&filter==='all')return groupName();
     if(filter==='fav'||filter==='none')return groupName();
@@ -741,7 +777,7 @@ function studio(one) {
     dl.disabled = true;
     let range = id('range').value;
 
-    rows=range==='one'?[one]:range==='picked'?pickedRows():range==='filtered'?shown():sorted(scope().filter(x=>range!=='public'||x.shared));
+    rows=range==='one'?[one]:range==='picked'?pickedRows():range==='filtered'?shown():sorted(scope());
     index=Math.min(index,Math.max(rows.length-1,0));
     const singleSet=separate&&rows.length>1;
     id('onePNG').hidden=!singleSet;
@@ -770,12 +806,10 @@ function studio(one) {
     id('gap').textContent = p.gap;
     $$('.sampleBtn').forEach((b) => b.classList.toggle('active', +b.dataset.t === p.template));
     $$('.palette button').forEach((b) => b.classList.toggle('active', b.dataset.c === p.color));
-    let priv = rows.filter((r) => !r.demo && !r.shared).length;
-    id('scopeNote').classList.toggle('warn', priv > 0);
+    id('scopeNote').classList.remove('warn');
     id('scopeNote').textContent =
       rows.length +
-      (zipMode?' 个模组，打包 ZIP':singleSet?' 个模组，逐张下载':' 个模组，合成 1 张图') +
-      (priv ? ' · 含 ' + priv + ' 篇仅本机记录，请留意分享范围。' : examples ? ' · 虚构示例' : '');
+      (zipMode?' 个模组，打包 ZIP':singleSet?' 个模组，逐张下载':' 个模组，合成 1 张图');
     preview.replaceChildren();
     id('dimensions').textContent = '';
     state.textContent = '正在排版…';
@@ -935,7 +969,8 @@ function studio(one) {
     for(const button of $$('.sampleBtn')){
       if(stopped)return;
       const t=+button.dataset.t;
-      const previewRow={...sample[t%6],title:'幕间手记',review:'记录旅途与相遇',story:'在暮色降临前，收到一封来信。',groups:[]};
+      const previewRow={id:'preview',design:0,title:'幕间手记',creator:'作者名',system:'CoC 6版',players:'2PL',rating:4,
+        tags:'双人 · 秘匿',date:'2026-05-23',review:'记录旅途与相遇',story:'在暮色降临前，收到一封来信。',groups:[]};
       const samplePlan=await planPoster([previewRow],{...defaultsPoster,template:t,color:prints[t][2],head:false},'',()=>!stopped);
       if(!samplePlan)return;
       const c=button.querySelector('canvas').getContext('2d');

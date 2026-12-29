@@ -1263,3 +1263,5 @@ summary{color:var(--soft);font-weight:600}
 #pairSteps .two button{white-space:normal;padding:7px}
 #pairRoles button,#inviteButtons button{min-height:42px}
 #pairSteps #pairQr[hidden],#cameraWrap[hidden],#inviteButtons[hidden],#pairRoles[hidden]{display:none}
+
+.authorNote{margin:.15rem 0 .35rem;white-space:pre-wrap;flex-basis:100%}.authorRow{flex-wrap:wrap}.noteBtn{font-size:.85em;white-space:nowrap}
