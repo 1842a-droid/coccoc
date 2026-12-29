@@ -1229,3 +1229,37 @@ summary{color:var(--soft);font-weight:600}
 #failedCovers{overflow-wrap:anywhere;line-height:1.6}
 #syncFile .row button{flex:1;padding-inline:8px}
 #pairSteps[hidden],#pairOwn[hidden],#pairOther[hidden],#pairedActions[hidden],#syncReview[hidden]{display:none}
+.artwork.typeArtwork{aspect-ratio:900/494}
+.artwork.typeArtwork canvas{object-fit:contain}
+.coverEditor{gap:11px;min-width:0}
+.coverEditor .upload{border:0;border-radius:10px;overflow:hidden;background:var(--control)}
+#artDetails .coverActions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#artDetails .coverActions:not(.minor) button{flex:1;min-height:38px;white-space:nowrap;padding:5px 8px}
+#randomCover{background:var(--p);color:#fff;border-color:transparent}
+#artDetails .coverActions.minor{gap:5px 12px;justify-content:flex-start}
+#artDetails .coverActions.minor button{font-size:13px;padding:2px 0;min-height:29px}
+#uploadLinkArt{margin-left:auto}
+#coverGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-block:3px 7px}
+#coverGrid button{display:block;position:relative;padding:0;border:0;min-width:0;overflow:hidden;border-radius:7px;background:var(--control);aspect-ratio:900/494}
+#coverGrid canvas{display:block;width:100%;height:100%;object-fit:cover}
+#coverGrid button:is(:hover,:focus-visible,[aria-pressed=true]){outline:2px solid var(--p);outline-offset:2px}
+#coverGrid [aria-pressed=true]::after{content:'✓';position:absolute;right:5px;bottom:5px;line-height:21px;width:21px;border-radius:50%;background:var(--p);color:white}
+@media(max-width:540px){
+  #coverGrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #artDetails .coverActions{gap:6px}
+  #artDetails .coverActions:not(.minor) button{font-size:13px;padding:4px 5px}
+  #artDetails .coverActions.minor{gap:3px 10px}
+}
+.pairing{min-width:0}
+#pairQr,#pairVideo{display:block;align-self:center;justify-self:center;margin:0 auto;width:min(100%,365px,51dvh);height:auto;aspect-ratio:1;object-fit:contain}
+#pairQr{background:white;image-rendering:pixelated;outline:1px solid var(--line);border-radius:8px}
+#pairVideo{object-fit:cover;background:#16171a;border-radius:12px}
+#cameraWrap{text-align:center}
+#pairSteps details{font-size:13px;min-width:0}
+#pairSteps details textarea{margin-top:9px}
+#pairState{white-space:normal;overflow-wrap:anywhere}
+#pairSteps{gap:12px}
+#pairSteps .two{gap:8px}
+#pairSteps .two button{white-space:normal;padding:7px}
+#pairRoles button,#inviteButtons button{min-height:42px}
+#pairSteps #pairQr[hidden],#cameraWrap[hidden],#inviteButtons[hidden],#pairRoles[hidden]{display:none}

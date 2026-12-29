@@ -1,33 +1,37 @@
 <!doctype html>
 <html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="journal-version" content="54">
+<meta name="journal-version" content="55">
 <meta name="theme-color" content="#ffffff"><meta name="referrer" content="no-referrer">
-<title>幕间手记 · 模组库</title><link rel="icon" href="mark.svg?v=54">
+<title>幕间手记 · 模组库</title><link rel="icon" href="mark.svg?v=55">
 <script>
-let boothPickup='';
+let boothPickup='',syncInvite='';
+if(location.hash.startsWith('#pair=')){
+  syncInvite=location.hash.slice(6,36007);
+  history.replaceState(null,'',location.pathname+location.search);
+}
 if(location.hash.startsWith('#booth-page=')){
   boothPickup=location.hash.slice('#booth-page='.length);
   history.replaceState(null,'',location.pathname+location.search);
 }
 </script>
 <script>try{if(localStorage.getItem('interlude:theme')==='night')document.documentElement.dataset.theme='night'}catch{}</script>
-<link rel="stylesheet" href="style.css?v=54">
-<script src="covers.js?v=54" defer></script>
-<script src="poster.js?v=54" defer></script>
-<script src="translation.js?v=54" defer></script>
-<script src="translation-settings.js?v=54" defer></script>
-<script src="sync.js?v=54" defer></script>
-<script src="providers.js?v=54" defer></script>
-<script src="booth.js?v=54" defer></script>
-<script src="catalog.js?v=54" defer></script>
-<script src="organize.js?v=54" defer></script>
-<script src="pool.js?v=54" defer></script>
-<script src="app.js?v=54" defer></script>
+<link rel="stylesheet" href="style.css?v=55">
+<script src="covers.js?v=55" defer></script>
+<script src="poster.js?v=55" defer></script>
+<script src="translation.js?v=55" defer></script>
+<script src="translation-settings.js?v=55" defer></script>
+<script src="providers.js?v=55" defer></script>
+<script src="sync.js?v=55" defer></script>
+<script src="booth.js?v=55" defer></script>
+<script src="catalog.js?v=55" defer></script>
+<script src="organize.js?v=55" defer></script>
+<script src="pool.js?v=55" defer></script>
+<script src="app.js?v=55" defer></script>
 </head><body>
 <button hidden id="shade" aria-label="收起侧栏"></button>
 <aside id="rail">
-<button id="home" class="brand" title="返回全部模组"><img src="mark.svg?v=54" width="40" height="40" alt=""><span><strong id="journalName">幕间手记</strong><small>TRPG JOURNAL</small></span></button>
+<button id="home" class="brand" title="返回全部模组"><img src="mark.svg?v=55" width="40" height="40" alt=""><span><strong id="journalName">幕间手记</strong><small>TRPG JOURNAL</small></span></button>
 <div class="scroller">
 <div id="shortcuts"></div>
 <button class="railItem" id="authors" data-icon="users">作者</button>

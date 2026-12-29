@@ -91,30 +91,165 @@ async function gatherPairing(pc,description){
   });
   return pairingCode(localSDP(pc.localDescription.sdp));
 }
-function syncDevices(){
-  modal('设备同步','<div class="stack"><div class="note">两台设备打开手记，连接同一个 Wi-Fi。任选一台发起，另一台加入。配对码只交给自己的设备。关掉窗口即断开。</div>'+
-    '<div class="two"><button id="makePair">发起配对</button><button id="joinPair">加入配对</button></div>'+
-    '<div id="pairSteps" class="stack" hidden><div id="pairOwn" hidden><div class="between"><b id="codeLabel">发起码</b><button class="link" id="copyPair">复制</button></div>'+
-    '<textarea rows="2" id="pairOutput" aria-label="本机配对码" readonly></textarea></div>'+
-    '<div id="pairOther"><textarea id="pairInput" rows="3" maxlength="36000" spellcheck="false" aria-label="另一台设备的配对码"></textarea>'+
-    '<button id="applyPair" class="primary">连接</button></div></div>'+
+// Pairing QR data stays local. A URL fragment supports scanning with a phone's
+// camera too. Never follow URLs decoded by the in-app scanner.
+const qrScripts=new Map();
+function getQrLibrary(scanner){
+  const key=scanner?'QrScanner':'qrcode';
+  if(qrScripts.has(key))return qrScripts.get(key);
+  const promise=new Promise((resolve,reject)=>{
+    const script=document.createElement('script');
+    script.src=scanner?'./vendor/qr-scan.js?v=55':'./vendor/qr-encode.js?v=55';
+    script.onerror=()=>{script.remove();qrScripts.delete(key);reject(Error('二维码组件没有加载好，可改用文字配对。'))};
+    script.onload=()=>typeof window[key]==='function'?resolve(window[key]):script.onerror();
+    document.head.append(script);
+  });
+  qrScripts.set(key,promise);
+  return promise;
+}
+function pairPayload(first,code){
+  if(!first)return 'MJ55A:'+code;
+  const page=new URL('index.html',location.href);
+  page.search='?v=55';page.hash='pair='+code;
+  return page.href;
+}
+function parsePairQr(text,first){
+  const s=String(text||'').trim();
+  let code='';
+  if(s.startsWith('MJ55A:')){
+    if(!first)throw Error('这是回应码。请扫描发起设备上的二维码。');
+    code=s.slice(6);
+  }else if(/^https?:\/\//.test(s)){
+    const url=new URL(s),here=new URL('index.html',location.href);
+    if(url.origin!==here.origin||url.pathname!==here.pathname||!url.hash.startsWith('#pair='))throw Error('请扫描手记的配对二维码。');
+    if(first)throw Error('这是发起码。请扫描另一台设备生成的回应码。');
+    code=url.hash.slice(6);
+  }else if(/^MJ1[ZT]/.test(s))code=s;
+  if(!/^MJ1[ZT][a-zA-Z0-9+/]+={0,2}$/.test(code)||code.length>36000)throw Error('二维码不是有效的手记配对码。');
+  return code;
+}
+async function showPairQr(canvas,first,code,isCurrent=()=>true){
+  canvas.hidden=true;
+  const make=await getQrLibrary(false);
+  if(!canvas.isConnected||!isCurrent())return;
+  const payload=pairPayload(first,code);
+  if(payload.length>2900)throw Error('配对资料过长，请用文字配对。');
+  const qr=make(0,payload.length>1500?'L':'M');
+  qr.addData(payload,'Byte');qr.make();
+  const n=qr.getModuleCount(),unit=Math.max(5,Math.floor(1024/(n+8)));
+  canvas.width=canvas.height=unit*(n+8);
+  const c=canvas.getContext('2d');
+  c.fillStyle='#fff';c.fillRect(0,0,canvas.width,canvas.height);
+  c.fillStyle='#090d14';
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(qr.isDark(y,x))c.fillRect((x+4)*unit,(y+4)*unit,unit,unit);
+  canvas.hidden=false;
+}
+function syncDevices(invite=''){
+  if(typeof invite!=='string')invite='';
+  modal('设备同步','<div class="stack pairing"><div class="note" id="pairIntro">两台设备连接同一 Wi-Fi。一台显示二维码，另一台扫码后会生成回应码。发起端再扫一下即可连接。</div>'+
+    '<div class="two" id="pairRoles"><button id="makePair" class="primary">发起配对</button><button id="joinPair">扫码加入</button></div>'+
+    '<div id="pairSteps" class="stack" hidden>'+
+    '<div id="pairOwn" hidden><div class="between"><b id="codeLabel">发起码</b><button class="link" id="saveQr" hidden>保存二维码</button></div>'+
+    '<canvas id="pairQr" hidden aria-label="配对二维码"></canvas>'+
+    '<details id="codeDetails"><summary>显示文字配对码</summary><textarea rows="2" id="pairOutput" aria-label="本机配对码" readonly></textarea><button class="link" id="copyPair">复制配对码</button></details></div>'+
+    '<div id="pairOther"><div class="two"><button id="scanPair">扫码</button><button id="readPairImage">从图片识别</button></div>'+
+    '<input type="file" id="pairImage" accept="image/*" hidden>'+
+    '<div id="cameraWrap" hidden><video id="pairVideo" muted playsinline aria-label="扫描配对码"></video><button id="stopCamera" class="link">关闭相机</button></div>'+
+    '<details id="manualPair"><summary>使用文字配对</summary><textarea id="pairInput" rows="3" maxlength="36000" spellcheck="false" aria-label="另一台设备的配对码"></textarea>'+
+    '<button id="applyPair" class="primary">连接</button></details></div></div>'+
     '<div class="sub" id="pairState" role="status"></div>'+
-    '<div class="stack" id="pairedActions" hidden><b id="pairDigits"></b><span>请核对两端数字一致后再发送。需要双向同步时，两边各点一次发送。</span>'+
+    '<div class="stack" id="pairedActions" hidden><b id="pairDigits"></b><span>请核对两端数字一致后再发送。需要双向同步时，两边各发送一次。</span>'+
     '<button id="sendNotes" class="primary">发送本机记录</button></div>'+
+    '<div id="inviteButtons" class="two" hidden><button class="primary" id="acceptInvite">生成回应码</button><button id="dismissInvite">取消</button></div>'+
     '<div class="stack" id="syncReview" hidden></div>'+
     '<details id="syncFile"><summary>也可以用文件同步</summary><p class="sub">导出后将文件传到自己的另一台设备，点「读取同步文件」预览再合并。</p>'+
     '<div class="row"><button id="outNotes">导出同步文件</button><button id="inNotes">读取同步文件</button>'+
     '<input type="file" id="syncInput" hidden accept=".json,application/json"></div></details>'+
-    '<p class="sub">仅传本机模组（含封面、评价、购买备注）、文件夹、标签和收藏作者。密钥和网站偏好留在本机，不同步删除。单次最多 128 MB。</p>'+
+    '<p class="sub">配对码只给自己的设备。扫码后仍需手动发送，关闭窗口即断开。只传本机记录（含封面、评价、购买备注）、文件夹、标签和收藏作者，不传密钥、网站偏好和删除操作。单次上限 128 MB。</p>'+
     '<button id="undoSync" hidden class="link">恢复上次合并前的本机记录</button></div>');
   let pc=null,dc=null,seq=0,timer=0,incoming=null,receiving=false,writing=false;
   const state=id('pairState'),steps=id('pairSteps'),own=id('pairOwn'),other=id('pairOther'),
     input=id('pairInput'),out=id('pairOutput'),send=id('sendNotes'),review=id('syncReview'),undo=id('undoSync'),
     buttons=[id('makePair'),id('joinPair')];
   const say=s=>{if(state.isConnected)state.textContent=s};
-  const error=e=>say(e?.message||'连接失败，可以改用同步文件。');
-  const drop=()=>{seq++;clearTimeout(timer);dc?.close();pc?.close();pc=dc=null;incoming=null;receiving=false};
-  popupCleanup=drop;
+  const error=e=>say(e instanceof DOMException?'配对未完成。请重新配对，或改用同步文件。':e?.message||'连接失败，可以改用同步文件。');
+  const scan=id('scanPair'),loadImage=id('readPairImage'),picker=id('pairImage'),qr=id('pairQr'),
+    manual=id('manualPair'),saveQr=id('saveQr'),video=id('pairVideo'),camera=id('cameraWrap'),
+    ownText=id('codeDetails'),apply=id('applyPair'),intro=id('pairIntro');
+  let scanner=null,scanRun=0,firstRole=false;
+  function stopCamera(){
+    scanRun++;scanner?.destroy();scanner=null;
+    for(const t of video.srcObject?.getTracks?.()||[])t.stop();
+    video.srcObject=null;camera.hidden=true;scan.hidden=false;
+    if(!qr.hidden&&!steps.hidden)own.hidden=false;
+  }
+  function enablePairing(on){
+    apply.disabled=scan.disabled=loadImage.disabled=!on;
+  }
+  function useQr(text,run){
+    if(run!==scanRun||!state.isConnected||other.hidden||apply.disabled)return;
+    try{
+      const code=parsePairQr(text,firstRole);
+      stopCamera();
+      input.value=code;
+      apply.click();
+    }catch(e){error(e)}
+  }
+  async function cameraOn(){
+    if(apply.disabled||other.hidden||!state.isConnected)return;
+    stopCamera();
+    const run=scanRun;
+    if(!navigator.mediaDevices?.getUserMedia){
+      say('浏览器没有开放相机。可以选二维码图片，或粘贴配对码。');return
+    }
+    camera.hidden=false;own.hidden=true;scan.hidden=true;
+    say(firstRole?'请对准另一台设备上的回应码。':'请对准发起设备上的二维码。');
+    try{
+      const Scanner=await getQrLibrary(true);
+      if(run!==scanRun)return;
+      const current=new Scanner(video,r=>useQr(r.data,run),{
+        preferredCamera:'environment',returnDetailedScanResult:true,maxScansPerSecond:8,onDecodeError:()=>{},
+        calculateScanRegion(v){
+          const side=Math.min(v.videoWidth,v.videoHeight);
+          const length=Math.min(side,840);
+          return {x:Math.floor((v.videoWidth-side)/2),y:Math.floor((v.videoHeight-side)/2),
+            width:side,height:side,downScaledWidth:length,downScaledHeight:length};
+        }
+      });
+      scanner=current;await current.start();
+      if(run!==scanRun)current.destroy();
+    }catch{
+      if(run!==scanRun)return;
+      stopCamera();say('无法打开相机。允许相机权限后可重试，也可以选择二维码截图。');
+    }
+  }
+  async function fromImage(file){
+    if(!file||other.hidden||apply.disabled)return;
+    stopCamera();
+    const run=scanRun;
+    say('正在本机识别图片…');
+    try{
+      if(file.size>20*1024*1024)throw Error('图片过大');
+      const Scanner=await getQrLibrary(true);
+      if(run!==scanRun)return;
+      const result=await Scanner.scanImage(file,{returnDetailedScanResult:true});
+      useQr(result.data,run);
+    }catch{if(run===scanRun)say('未识别到二维码，请使用清晰的原图，或改用文字配对。')}
+  }
+  scan.onclick=cameraOn;
+  id('stopCamera').onclick=()=>{stopCamera();say('已关闭相机。')};
+  loadImage.onclick=()=>picker.click();
+  picker.onchange=()=>{const f=picker.files[0];picker.value='';fromImage(f)};
+  const pairWindow=state.closest('dialog');
+  pairWindow.addEventListener('paste',pasteImage);
+  function pasteImage(e){
+    if(steps.hidden||other.hidden||!e.clipboardData?.files?.length)return;
+    const image=Array.from(e.clipboardData.files).find(f=>f.type.startsWith('image/'));
+    if(image){e.preventDefault();fromImage(image)}
+  }
+  saveQr.onclick=()=>qr.toBlob(b=>{if(b)download(b,'手记-'+(firstRole?'发起码':'回应码')+'.png')},'image/png');
+  const drop=()=>{seq++;clearTimeout(timer);stopCamera();dc?.close();pc?.close();pc=dc=null;incoming=null;receiving=false};
+  popupCleanup=()=>{pairWindow.removeEventListener('paste',pasteImage);drop()};
   read('preSync').then(old=>undo.hidden=!old).catch(()=>{});
   undo.onclick=async()=>{
     if(writing||!confirm('恢复上次合并前的全部本机记录和分组？合并后的编辑也会撤销。'))return;
@@ -177,12 +312,13 @@ function syncDevices(){
     dc=channel;dc.binaryType='arraybuffer';
     dc.onopen=async()=>{
       if(version!==seq)return;
-      clearTimeout(timer);
+      clearTimeout(timer);stopCamera();
       const code=[session.localDescription,session.remoteDescription].map(d=>d.sdp.match(/a=fingerprint:sha-256 ([\w:]+)/i)?.[1]).sort().join('/');
       const digits=await shaText(code);
       if(version!==seq)return;
       id('pairDigits').textContent='核对码　'+digits.slice(0,4).toUpperCase()+' '+digits.slice(4,8).toUpperCase();
       id('pairedActions').hidden=false;send.disabled=false;steps.hidden=true;
+      intro.textContent='配对完成。关闭窗口后连接会断开。';
       say('已连接。每一端自行决定是否发送和合并记录。');
     };
     dc.onclose=()=>{if(version===seq){say('连接已断开。');id('pairedActions').hidden=true;incoming=null;receiving=false}};
@@ -232,46 +368,81 @@ function syncDevices(){
     }catch(e){if(version===seq){drop();id('pairedActions').hidden=true;error(e)}}
     finally{send.disabled=false}
   };
-  async function pair(first){
+  async function pair(first,offer=''){
     drop();
     const version=seq;
-    steps.hidden=false;own.hidden=true;other.hidden=false;input.value='';
-    const apply=id('applyPair');
+    firstRole=first;
+    intro.textContent=first?'请用另一台设备扫描发起码。收到回应码后，在这里扫码或粘贴二维码截图。':'扫描另一台设备的发起码，或从相册选择截图。';
+    steps.hidden=false;own.hidden=true;qr.hidden=saveQr.hidden=true;
+    other.hidden=false;manual.open=ownText.open=false;input.value=out.value='';
+    id('pairRoles').hidden=false;id('inviteButtons').hidden=true;
+    scan.textContent=first?'扫描回应码':'扫描发起码';
     apply.textContent=first?'完成配对':'生成回应码';
     input.placeholder=first?'粘贴另一台设备的回应码':'粘贴发起设备的发起码';
     id('pairedActions').hidden=true;
+    enablePairing(false);
     const session=pc=new RTCPeerConnection({iceServers:[]});
     session.ondatachannel=e=>listen(e.channel,session,version);
     session.onconnectionstatechange=()=>{
-      if(version===seq&&session.connectionState==='failed')say('连接失败，请检查是否在同一网络，或改用同步文件。');
+      if(version===seq&&session.connectionState==='failed')say('连接失败，请确认两台设备在同一网络，或改用同步文件。');
     };
-    function output(code){
-      if(version!==seq)return;
+    async function output(code){
+      if(version!==seq||dc?.readyState==='open')return;
       out.value=code;own.hidden=false;
       id('codeLabel').textContent=first?'发起码':'回应码';
-      say(first?'复制发起码，交给另一台设备点「加入配对」。':'把回应码发回第一台设备，粘贴后点「完成配对」。');
+      try{
+        await showPairQr(qr,first,code,()=>version===seq);
+        if(version!==seq||dc?.readyState==='open')return;
+        saveQr.hidden=false;
+        say(first?'手机可用系统相机，或在手记中点「扫码加入」。':'回到发起设备，点「扫描回应码」。没有摄像头时可以传回这张图片。');
+      }catch{
+        if(version!==seq)return;
+        ownText.open=true;say('当前无法显示二维码，请复制文字配对码。');
+      }
     }
-    apply.disabled=true;
+    apply.onclick=async()=>{
+      if(version!==seq||!input.value.trim())return say('请先扫码或输入配对码。');
+      stopCamera();enablePairing(false);
+      try{
+        const code=parsePairQr(input.value.trim(),first);
+        const sdp=await decodePairing(code);
+        if(version!==seq)return;
+        say(first?'正在连接…':'正在生成回应码…');
+        await session.setRemoteDescription({type:first?'answer':'offer',sdp});
+        if(version!==seq)return;
+        other.hidden=true;
+        if(!first){
+          await output(await gatherPairing(session,await session.createAnswer()));
+          if(version!==seq)return;
+          intro.textContent='请让发起设备扫描这个回应码。确认两边核对码一致后再发送。';
+        }
+        if(dc?.readyState!=='open')timer=setTimeout(()=>say('尚未连上。请确认两端已互相扫码，并连接同一 Wi-Fi。'),60000);
+      }catch(e){
+        if(version!==seq)return;
+        other.hidden=false;
+        if(session.remoteDescription){
+          say('连接没有完成，请重新发起配对，或使用同步文件。');
+        }else{
+          error(e);enablePairing(true);
+        }
+      }
+    };
     if(first){
       listen(session.createDataChannel('interlude-1',{ordered:true}),session,version);
       say('正在生成发起码…');
-      output(await gatherPairing(session,await session.createOffer()));
-    }else say('请粘贴发起码。');
-    if(version!==seq)return;
-    apply.disabled=false;
-    apply.onclick=async()=>{
-      apply.disabled=true;
-      try{
-        const sdp=await decodePairing(input.value);
-        if(version!==seq)return;
-        await session.setRemoteDescription({type:first?'answer':'offer',sdp});
-        if(!first)output(await gatherPairing(session,await session.createAnswer()));
-        if(version!==seq)return;
-        other.hidden=true;
-        if(first&&dc?.readyState!=='open')say('正在连接同一局域网内的设备…');
-        if(dc?.readyState!=='open')timer=setTimeout(()=>say('尚未连上。确认已交换两段配对码，或改用同步文件。'),45000);
-      }catch(e){if(version===seq){error(e);apply.disabled=false}}
-    };
+      await output(await gatherPairing(session,await session.createOffer()));
+      if(version===seq)enablePairing(true);
+    }else{
+      enablePairing(true);
+      if(offer){input.value=offer;apply.click()}
+      else cameraOn();
+    }
   }
   buttons.forEach((b,i)=>b.onclick=()=>pair(!i).catch(error));
+  if(invite){
+    id('pairRoles').hidden=true;id('inviteButtons').hidden=false;
+    intro.textContent='收到手记配对邀请。请确认是你自己的设备发起的。生成回应码后才会尝试连接，不会自动发送记录。';
+    id('acceptInvite').onclick=()=>pair(false,invite).catch(error);
+    id('dismissInvite').onclick=closeModal;
+  }
 }

@@ -226,7 +226,7 @@ function normalize(x,treeData=folders) {
     Number.isInteger(x.rating * 2) && typeof x.rating === 'number' && x.rating >= 0 && x.rating <= 5
       ? x.rating
       : 0;
-  r.design = Number.isInteger(x.design) && x.design > 5 && x.design <= 4294967295 ? x.design : 0;
+  r.design = CoverArt.valid(x.design) ? x.design : 0;
   r.booth = (r.booth.match(/items\/(\d+)/) || r.booth.match(/^#?(\d+)$/))?.[1] || '';
   restoreVersions(r,x);
   r.fav = x.fav === true;
@@ -403,7 +403,7 @@ function render() {
     c.dataset.key=x.id;
     const pills=tagsOf(x.tags);
     const stamp=x.date?.replaceAll('-','.')||x.price||(x.booth?'#'+x.booth:'');
-    c.innerHTML=`<div class="artwork">${coverHTML(x)}
+    c.innerHTML=`<div class="artwork${x.image?'':' typeArtwork'}">${coverHTML(x)}
       <button class="pick" title="选择模组" aria-label="选择 ${esc(x.title)}">${icon('tick')}</button>
       <button class="heart ${x.fav?'on':''}" aria-label="${x.fav?'取消收藏':'收藏'}">${icon('heart',x.fav)}</button>
       </div><div class="cardBody">
@@ -637,9 +637,11 @@ function edit(src,quick=false,pickup=null) {
       '</div>' +
       f('author', '手记署名', '选填') +
 
-      '</div></details><details><summary>封面</summary><div class="stack">'+
-      '<div class="between"><b>封面</b><button type="button" class="link" id="clearImg">移除封面</button></div><input type="file" id="file" hidden accept="image/jpeg,image/png,image/webp,image/gif"><button id="upload" type="button" class="upload"></button>' +
-      '<div class="row"><button type="button" id="randomCover">随机封面</button><button type="button" id="undoCover" class="link" hidden>还原</button><span class="sub">点封面可上传图片</span></div>' +
+      '</div></details><details id="artDetails"><summary>封面</summary><div class="stack coverEditor">'+
+      '<input type="file" id="file" hidden accept="image/jpeg,image/png,image/webp,image/gif"><button id="upload" type="button" class="upload" aria-label="上传或更换封面"></button>'+
+      '<div class="coverActions"><button id="randomCover" type="button">随机封面</button><button id="colorCover" type="button">只换配色</button><button id="pickCovers" type="button" aria-expanded="false" aria-controls="artChoices">一次看 6 张</button></div>'+
+      '<div id="artChoices" hidden><div id="coverGrid" role="group" aria-label="候选封面"></div><div class="between"><span class="sub">点选预览，保存后生效</span><button class="link" type="button" id="moreCovers">换一批</button></div></div>'+
+      '<div class="coverActions minor"><button type="button" class="link" id="prevCover" hidden>‹ 上一张</button><button type="button" class="link" id="nextCover" hidden>下一张 ›</button><button type="button" class="link" id="undoCover" hidden>还原</button><button type="button" class="link" id="uploadLinkArt">上传图片</button><button type="button" class="link" id="clearImg">移除</button></div>'+
       '</div></details><div class="row">'+
       check('ffav', '收藏模组', x.fav) +
       check('fshared', '加入公开清单', x.shared) +
@@ -648,18 +650,77 @@ function edit(src,quick=false,pickup=null) {
       (!fresh ? '<button type="button" id="del" class="link red">删除记录</button>' : '') +
       '<button type="button" id="cancel">取消</button><button class="primary" id="submit">保存</button></div></form>',
   );
-  let beforeRoll=null;
-  const repaint = () => {
-    id('upload').innerHTML = x.image
-      ? '<img alt="更换封面" src="' + x.image + '">'
-      : '<canvas id="coverPreview" width="900" height="494" aria-label="上传封面"></canvas>';
-    if(!x.image)drawType(id('coverPreview'),{...x,title:id('ftitle').value,creator:id('fcreator').value,system:id('fsystem')?.value,booth:parseNo(id('fbooth').value)},prefs.titleFont);
-    else beforeRoll=null;
-    id('clearImg').hidden = !x.image && !x.design;
+  const drawNext=CoverArt.deck(),historyArt=[],choices=[];
+  const details=id('artDetails'),grid=id('coverGrid'),gallery=id('artChoices');
+  let step=-1,frameId,chosenImage=x.image||'';
+  function coverRecord(){
+    return {...x,title:id('ftitle').value,creator:id('fcreator').value,system:id('fsystem').value,
+      players:id('fplayers').value,booth:parseNo(id('fbooth').value)};
+  }
+  function paintArt(){
+    if(!details.open||!details.isConnected)return;
+    const record=coverRecord();
+    if(!x.image)drawType(id('coverPreview'),record,prefs.titleFont);
+    if(!gallery.hidden)for(const [i,b] of Array.from(grid.children).entries()){
+      const cacheKey=JSON.stringify([record.title,record.creator,record.system,record.players,record.booth,record.shop,choices[i]]);
+      if(b.dataset.painted!==cacheKey){
+        drawType(b.firstElementChild,{...record,design:choices[i],image:''},prefs.titleFont);
+        b.dataset.painted=cacheKey;
+      }
+      b.setAttribute('aria-pressed',String(!x.image&&x.design===choices[i]));
+    }
+  }
+  function refreshArt(){
+    if(!details.open)return;
+    cancelAnimationFrame(frameId);
+    frameId=requestAnimationFrame(paintArt);
+  }
+  function setGallery(open){
+    gallery.hidden=!open;
+    id('pickCovers').textContent=open?'收起预览':'一次看 6 张';
+    id('pickCovers').setAttribute('aria-expanded',String(open));
+  }
+  const repaint=()=>{
+    if(chosenImage!==(x.image||'')){
+      chosenImage=x.image||'';historyArt.length=0;step=-1;
+      if(x.image){x.design=0;setGallery(false)}
+    }
+    id('upload').innerHTML=x.image?'<img alt="更换封面" src="'+x.image+'">':
+      '<canvas id="coverPreview" width="900" height="494" aria-label="文字封面"></canvas>';
+    id('clearImg').hidden=!x.image&&!x.design;
+    id('colorCover').hidden=!!x.image||!!x.design&&x.design<CoverArt.BASE;
     id('randomCover').textContent=x.design&&!x.image?'换一张':'随机封面';
-    id('undoCover').hidden=!beforeRoll;
-    paintRating(x.rating);
+    id('prevCover').hidden=step<1;
+    id('nextCover').hidden=step+1>=historyArt.length;
+    id('undoCover').hidden=step<1;
+    refreshArt();paintRating(x.rating);
   };
+  function goArt(i){
+    if(!historyArt[i])return;
+    step=i;Object.assign(x,historyArt[i]);chosenImage=x.image||'';repaint();
+  }
+  function chooseArt(design){
+    if(x.design===design&&!x.image)return;
+    if(step<0){historyArt.push({image:x.image||'',design:x.design||0});step=0}
+    historyArt.splice(step+1);
+    historyArt.push({image:'',design});
+    if(historyArt.length>96)historyArt.splice(1,1);
+    goArt(historyArt.length-1);
+  }
+  function showSix(){
+    const shown=CoverArt.idFor(coverRecord()),used=new Set();
+    choices.length=0;grid.replaceChildren();
+    for(let i=0;i<6;i++){
+      let seed;
+      do{seed=drawNext(shown)}while(used.has(seed%64)||shown>=CoverArt.BASE&&seed%64===shown%64);
+      used.add(seed%64);choices.push(seed);
+      const b=document.createElement('button');
+      b.type='button';b.setAttribute('aria-label','选用第 '+(i+1)+' 张封面');
+      b.innerHTML='<canvas width="360" height="198"></canvas>';
+      b.onclick=()=>chooseArt(seed);grid.append(b);
+    }
+    setGallery(true);refreshArt();
+  }
   const importBooth=boothInput(x, repaint, quick);
 
   bindSuggestions(id('ftags'));
@@ -687,17 +748,26 @@ function edit(src,quick=false,pickup=null) {
   if(pickup)importBooth(pickup);
   id('cancel').onclick = closeModal;
   id('upload').onclick = () => id('file').click();
+  details.ontoggle=refreshArt;
+  id('uploadLinkArt').onclick=()=>id('file').click();
   id('randomCover').onclick=()=>{
-    beforeRoll??={image:x.image,design:x.design};
-    x.design=6+Math.floor(Math.random()*4294967289);
-    x.image='';repaint();
+    const current=CoverArt.idFor(coverRecord());
+    let seed=drawNext(current);
+    if(current>=CoverArt.BASE&&current%64===seed%64)seed=drawNext(current);
+    chooseArt(seed);
   };
-  id('undoCover').onclick=()=>{Object.assign(x,beforeRoll);beforeRoll=null;repaint()};
-  for(const k of ['ftitle','fcreator','fsystem'])id(k)?.addEventListener('input',()=>{if(!x.image)repaint()});
-  id('clearImg').onclick = () => {
-    x.image = '';x.design=0;beforeRoll=null;
-    repaint();
+  id('colorCover').onclick=()=>chooseArt(CoverArt.recolor(CoverArt.idFor(coverRecord())));
+  id('prevCover').onclick=()=>goArt(step-1);
+  id('nextCover').onclick=()=>goArt(step+1);
+  id('undoCover').onclick=()=>goArt(0);
+  id('pickCovers').onclick=()=>{
+    if(!gallery.hidden)return setGallery(false);
+    if(!choices.length)return showSix();
+    setGallery(true);refreshArt();
   };
+  id('moreCovers').onclick=showSix;
+  for(const k of ['ftitle','fcreator','fsystem','fplayers','fbooth'])id(k).addEventListener('input',refreshArt);
+  id('clearImg').onclick=()=>chooseArt(0);
   id('file').onchange = async (e) => {
     let f = e.target.files[0],
       button = id('submit');
@@ -1113,6 +1183,7 @@ initCatalog();
 try { localStorage.removeItem('interlude:booth-relay') } catch {}
 if(location.hash.startsWith('#booth-reader='))history.replaceState(null,'',location.pathname+location.search);
 boot().then(()=>{
+  if(syncInvite){const value=syncInvite;syncInvite='';syncDevices(value);return}
   if(boothPickup){
     try{openBoothPickup(boothPickup)}
     catch{toast('书签资料不完整，请回到 BOOTH 页面重新导入。')}
