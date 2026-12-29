@@ -194,7 +194,7 @@ function getQrLibrary(scanner){
 function pairPayload(first,code){
   if(!first)return 'MJ55A:'+code;
   const page=new URL('index.html',location.href);
-  page.search='?v=59';page.hash='pair='+code;
+  page.search='?v=60';page.hash='pair='+code;
   return page.href;
 }
 function parsePairQr(text,first){
@@ -209,73 +209,42 @@ function parsePairQr(text,first){
     if(first)throw Error('这是发起码。请扫描另一台设备生成的回应码。');
     code=url.hash.slice(6);
   }else if(s.startsWith('MJ'))code=s;
-  if(!first&&code.length<=36000&&oneScanPattern.test(code))return code;
+  if(!first&&JournalLink.valid(code))return code;
+  if(/^MJ3\./.test(code))throw Error('这是旧版配对码。请刷新发起端，在「设备同步 · v60」重新发起。');
   if(!/^MJ(?:1[ZT]|2T)[a-zA-Z0-9+/]+={0,2}$/.test(code)||code.length>36000)throw Error('二维码不是有效的手记配对码。');
   return code;
 }
-// The offer and random secret travel in the QR fragment only. A temporary
-// public topic carries just the encrypted answer, never any library data.
-const oneScanPattern=/^MJ3\.([a-f0-9]{64})\.(MJ(?:1[ZT]|2T)[a-zA-Z0-9+/]+={0,2})$/;
-function singleInvite(offer){
-  const secret=Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('');
-  return 'MJ3.'+secret+'.'+offer;
-}
-async function replyRoute(invite){
-  const [,secret,offer]=invite.match(oneScanPattern);
-  const key=await crypto.subtle.importKey('raw',Uint8Array.from(secret.match(/../g),h=>parseInt(h,16)),'AES-GCM',false,['encrypt','decrypt']);
-  const topic='mj-'+(await shaText(invite)).slice(0,40);
-  const params=iv=>({name:'AES-GCM',iv,additionalData:new TextEncoder().encode(offer)});
-  return {key,topic,params};
-}
-async function postReply(invite,answer,signal){
-  const {key,topic,params}=await replyRoute(invite);
-  const iv=crypto.getRandomValues(new Uint8Array(12));
-  const sealed=await crypto.subtle.encrypt(params(iv),key,new TextEncoder().encode(answer));
-  if(sealed.byteLength>3000)throw Error('回应码过长');
-  const body=btoa(String.fromCharCode(...iv,...new Uint8Array(sealed)));
-  const res=await fetch('https://ntfy.sh/'+topic+'?cache=no&firebase=no',{
-    method:'POST',body,credentials:'omit',referrerPolicy:'no-referrer',redirect:'error',signal
-  });
-  if(!res.ok)throw Error('回应未送达');
-}
-async function waitForReply(invite,signal,receive,offline){
-  const {key,topic,params}=await replyRoute(invite);
-  if(signal.aborted)return false;
-  return new Promise(resolve=>{
-    const socket=new WebSocket('wss://ntfy.sh/'+topic+'/ws');
-    let ready=false,closed=false;
-    function stop(){
-      if(closed)return;
-      closed=true;clearTimeout(timeout);signal.removeEventListener('abort',stop);
-      socket.close();
-      if(!ready)resolve(false);
-    }
-    function lost(){
-      if(closed)return;
-      stop();
-      if(ready)offline();
-    }
-    let timeout=setTimeout(lost,5500);
-    signal.addEventListener('abort',stop,{once:true});
-    socket.onclose=socket.onerror=lost;
-    socket.onmessage=async e=>{
-      if(closed||typeof e.data!=='string'||e.data.length>8192)return;
-      try{
-        const event=JSON.parse(e.data);
-        if(event.topic!==topic)return;
-        if(!ready&&event.event==='open'){
-          ready=true;clearTimeout(timeout);timeout=setTimeout(lost,180000);
-          resolve(true);return;
-        }
-        if(!ready||event.event!=='message'||typeof event.message!=='string'||event.message.length>4096)return;
-        const bytes=Uint8Array.from(atob(event.message),c=>c.charCodeAt(0));
-        const plain=await crypto.subtle.decrypt(params(bytes.slice(0,12)),key,bytes.slice(12));
-        const answer=parsePairQr(new TextDecoder().decode(plain),true);
-        if(closed)return;
-        stop();receive(answer);
-      }catch{/* Ignore unrelated or invalid messages on the public topic. */}
+// Build a candidate direct channel without affecting the QR or active link.
+function directCandidate(signal){
+  if(signal.aborted)throw Error('已取消');
+  const peer=new RTCPeerConnection({iceServers:[]});
+  let channel,markReady;
+  const ready=new Promise(resolve=>{markReady=resolve});
+  const close=()=>{markReady(false);channel?.close();peer.close()};
+  signal.addEventListener('abort',close,{once:true});
+  function watch(ch,initiator){
+    if(channel||ch.label!=='interlude-2'){ch.close();return}
+    channel=ch;
+    ch.onmessage=e=>{
+      if(!initiator&&e.data==='probe')ch.send('pong');
+      if(initiator&&e.data==='pong')markReady(true);
     };
-  });
+    ch.onclose=()=>markReady(false);
+    if(initiator)ch.onopen=()=>ch.send('probe');
+  }
+  return {
+    ready,close,get channel(){return channel},
+    async describe(offer){
+      if(!offer){
+        watch(peer.createDataChannel('interlude-2',{ordered:true}),true);
+        return gatherPairing(peer,await peer.createOffer());
+      }
+      peer.ondatachannel=e=>watch(e.channel,false);
+      await peer.setRemoteDescription({type:'offer',sdp:await decodePairing(offer)});
+      return gatherPairing(peer,await peer.createAnswer());
+    },
+    async answer(code){await peer.setRemoteDescription({type:'answer',sdp:await decodePairing(code)})}
+  };
 }
 async function showPairQr(canvas,first,code,isCurrent=()=>true){
   canvas.hidden=true;
@@ -301,34 +270,37 @@ async function showPairQr(canvas,first,code,isCurrent=()=>true){
   }
   canvas.hidden=false;
 }
-function syncDevices(invite=''){
+function syncDevices(invite='',cloud=false){
   if(typeof invite!=='string')invite='';
-  modal('设备同步','<div class="stack pairing"><div class="note" id="pairIntro">两台设备连接同一 Wi-Fi。一端发起配对，另一端用「扫码加入」扫一次即可。</div>'+
-    '<div id="oneScanInfo"><label class="check"><input type="checkbox" id="oneScan" checked>单次扫码配对</label><div class="sub">通过 ntfy.sh 转发加密的配对回应，服务可见网络地址。模组和封面只在设备间直传。取消勾选可离线互扫。</div></div>'+
+  modal(cloud?'云端同步 · WebDAV':'设备同步 · v60','<div class="stack pairing">'+
+    (cloud?WebDavSync.fields():'')+
+    '<div class="stack" id="pairPanel" '+(cloud?'hidden':'')+'><div class="note" id="pairIntro">一端发起，另一端点「扫码加入」。扫一次即可，无需回应码。</div>'+
+    '<div id="oneScanInfo"><label class="check"><input type="checkbox" id="oneScan" checked>联网单次扫码</label><div class="sub">通过 ppng.io 交换加密配对信息，优先局域网直连。直连失败可选择加密中转。服务能看到网络地址和流量大小。取消勾选可离线互扫。</div><button class="link" id="probePair">检查配对网络</button></div>'+
     '<div class="two" id="pairRoles"><button id="makePair" class="primary">发起配对</button><button id="joinPair">扫码加入</button></div>'+
     '<div id="pairSteps" class="stack" hidden>'+
     '<div id="pairOwn" hidden><div class="between"><b id="codeLabel">发起码</b><button class="link" id="saveQr" hidden>保存二维码</button></div>'+
     '<canvas id="pairQr" hidden aria-label="配对二维码"></canvas>'+
     '<details id="codeDetails"><summary>显示文字配对码</summary><textarea rows="2" id="pairOutput" aria-label="本机配对码" readonly></textarea><button class="link" id="copyPair">复制配对码</button></details></div>'+
-    '<button id="fallbackScan" hidden class="link">没有连上？改用回应码</button>'+
+    '<button id="stopPair" class="link">取消配对</button>'+
     '<div id="pairOther"><div class="two"><button id="scanPair">扫码</button><button id="readPairImage">从图片识别</button></div>'+
     '<input type="file" id="pairImage" accept="image/*" hidden>'+
     '<div id="cameraWrap" hidden><video id="pairVideo" muted playsinline aria-label="扫描配对码"></video><button id="stopCamera" class="link">关闭相机</button></div>'+
     '<details id="manualPair"><summary>使用文字配对</summary><textarea id="pairInput" rows="3" maxlength="36000" spellcheck="false" aria-label="另一台设备的配对码"></textarea>'+
     '<button id="applyPair" class="primary">连接</button></details></div></div>'+
-    '<div class="sub" id="pairState" role="status"></div>'+
-    '<div class="stack" id="pairedActions" hidden><b id="pairDigits"></b>'+
+
+    '<div class="stack" id="pairedActions" hidden><div class="between"><b id="pairDigits"></b><button id="leavePair" class="link">断开</button></div><div id="pairRoute" class="note"></div>'+
     '<div id="syncChoices" class="stack"><div class="two syncFields">'+
     '<label>同步方向<select id="syncDirection"><option value="push">本机 → 对方</option><option value="pull">对方 → 本机</option></select></label>'+
     '<label>接收方式<select id="syncMode">'+modeOptions('newer')+'</select></label></div>'+
     '<span id="syncHint" class="sub"></span><button id="sendNotes" class="primary">发送本机数据</button></div>'+
     '<div id="pullInvite" class="stack" hidden><b id="pullText"></b><div class="two"><button id="denyPull">拒绝</button><button class="primary" id="allowPull">同意发送</button></div></div></div>'+
     '<div id="inviteButtons" class="two" hidden><button class="primary" id="acceptInvite">加入配对</button><button id="dismissInvite">取消</button></div>'+
+    '</div><div class="sub" id="pairState" role="status"></div>'+
     '<div class="stack" id="syncReview" hidden></div>'+
-    '<details id="syncFile"><summary>也可以用文件同步</summary><p class="sub">导出后将文件传到自己的另一台设备，点「读取同步文件」选择方式并预览。</p>'+
+    '<details id="syncFile" '+(cloud?'hidden':'')+'><summary>也可以用文件同步</summary><p class="sub">导出后将文件传到自己的另一台设备，点「读取同步文件」选择方式并预览。</p>'+
     '<div class="row"><button id="outNotes">导出同步文件</button><button id="inNotes">读取同步文件</button>'+
     '<input type="file" id="syncInput" hidden accept=".json,application/json"></div></details>'+
-    '<p class="sub">配对码只给自己的设备。核对两端数字一致后再发送，关闭窗口即断开。同步包含本机模组（含封面、评价、购买备注）、文件夹、标签、收藏作者和作者备注。不同步密钥和网站偏好。单次上限 128 MB。</p>'+
+    '<p class="sub">'+(cloud?'云端文件为普通 JSON，请使用私人目录。':'配对码只给自己的设备。核对两端数字一致后再发送，关闭窗口即断开。')+'同步包含本机模组（含封面、评价、购买备注）、文件夹、标签、收藏作者和作者备注。不同步密钥和网站偏好。单次上限 128 MB。</p>'+
     '<button id="undoSync" hidden class="link">恢复上次同步前的本机记录</button></div>');
   let pc=null,dc=null,seq=0,timer=0,incoming=null,receiving=false,writing=false;
   const state=id('pairState'),steps=id('pairSteps'),own=id('pairOwn'),other=id('pairOther'),
@@ -340,6 +312,7 @@ function syncDevices(invite=''){
     manual=id('manualPair'),saveQr=id('saveQr'),video=id('pairVideo'),camera=id('cameraWrap'),
     ownText=id('codeDetails'),apply=id('applyPair'),intro=id('pairIntro');
   const direction=id('syncDirection'),mode=id('syncMode'),choices=id('syncChoices'),request=id('pullInvite');
+  let cloudPanel=null;
   let outbound=null,requested='',offered='',sending=false,reading=false,awaiting=false;
   function busy(){
     return !!(requested||offered||sending||reading||receiving||writing||awaiting||!review.hidden);
@@ -347,13 +320,15 @@ function syncDevices(invite=''){
   function refresh(){
     const pull=direction.value==='pull',hint=id('syncHint');
     const locked=busy();
+    cloudPanel?.lock(locked,!review.hidden);
     choices.hidden=!!offered||!review.hidden;
     request.hidden=!offered;
     send.disabled=direction.disabled=mode.disabled=id('inNotes').disabled=undo.disabled=locked;
     buttons.forEach(b=>b.disabled=locked);
     hint.classList.toggle('red',mode.value==='mirror');
     hint.textContent=(pull?'对方同意发送后，由本机预览确认。':'由对方预览确认，本机不变。')+syncModes[mode.value][1];
-    send.textContent=pull?'请求对方发送':'发送本机数据';
+    send.textContent=pull?'请求对方发送':dc?.relay?'经加密中转发送本机数据':'发送本机数据';
+    id('allowPull').textContent=dc?.relay?'同意加密中转':'同意发送';
   }
   direction.onchange=mode.onchange=refresh;
   refresh();
@@ -429,18 +404,37 @@ function syncDevices(invite=''){
     if(image){e.preventDefault();fromImage(image)}
   }
   saveQr.onclick=()=>qr.toBlob(b=>{if(b)download(b,'手记-'+(firstRole?'发起码':'回应码')+'.png')},'image/png');
-  const oneScan=id('oneScan'),fallback=id('fallbackScan');
-  let signaling=null;
+  const oneScan=id('oneScan');
+  oneScan.onchange=()=>{intro.textContent=oneScan.checked?'另一端扫码一次即可。':'离线互扫需要两端都扫一次，仅适用于局域网直连。'};
+  let signaling=null,probe=null;
+  const probeButton=id('probePair');
+  probeButton.onclick=async()=>{
+    if(busy()||probeButton.disabled)return;
+    probeButton.disabled=true;
+    say('正在用随机数据检查配对服务，不会读取手记…');
+    const test=probe=new AbortController();
+    try{
+      await JournalLink.probe(test.signal);
+      if(!test.signal.aborted)say('本机加密收发正常。另一端也需能访问配对服务。');
+    }catch{
+      if(!test.signal.aborted)say('本机暂时无法连通配对服务。建议改用「设置与备份 → 云端同步」。');
+    }finally{probeButton.disabled=false}
+  };
   function disconnected(){
     incoming=outbound=null;requested=offered='';sending=receiving=awaiting=false;
+    steps.hidden=true;
     id('pairedActions').hidden=true;
     id('oneScanInfo').hidden=id('pairRoles').hidden=false;
     refresh();
   }
   const drop=()=>{
-    seq++;clearTimeout(timer);signaling?.abort();stopCamera();
+    seq++;clearTimeout(timer);probe?.abort();dc?.leave?.();signaling?.abort();stopCamera();
+    qr.hidden=true;qr.width=qr.height=1;out.value=input.value='';
     dc?.close();pc?.close();pc=dc=null;
     if(state.isConnected)disconnected();
+  };
+  id('stopPair').onclick=id('leavePair').onclick=()=>{
+    drop();intro.textContent='可重新发起配对或扫码加入。';say('已断开。');
   };
   popupCleanup=()=>{pairWindow.removeEventListener('paste',pasteImage);drop()};
   read('preSync').then(old=>undo.hidden=!old).catch(()=>{});
@@ -459,7 +453,7 @@ function syncDevices(invite=''){
     if(!review.isConnected)return;
     const start=compareSnapshot(data,initial);
     review.hidden=false;
-    review.innerHTML='<b>'+(channel?'对方 → 本机':'同步文件 → 本机')+' · 接收预览</b>'+
+    review.innerHTML='<b>'+(cloud?'云端 → 本机':channel?'对方 → 本机':'同步文件 → 本机')+' · 接收预览</b>'+
       '<label>接收方式<select id="receiveMode">'+modeOptions(initial)+'</select></label>'+
       '<div id="planDetails" class="stack"></div>'+
       '<div class="formEnd"><button id="skipNotes">取消</button><button id="mergeNotes" class="primary">确认同步</button></div>';
@@ -534,9 +528,20 @@ function syncDevices(invite=''){
       say('已读取同步文件，请核对后确认。');
     }catch(e){error(e)}finally{reading=false;if(state.isConnected)refresh()}
   };
-  if(typeof RTCPeerConnection!=='function'){
+  if(cloud){
+    const cleanup=popupCleanup;
+    cloudPanel=WebDavSync.bind({preview,say,begin(){if(busy())return false;reading=true;refresh();return true},
+      end(){reading=false;if(state.isConnected)refresh()}});
+    popupCleanup=()=>{cloudPanel.close();cleanup()};
+    return;
+  }
+  if(!globalThis.crypto?.subtle){
     buttons.forEach(b=>b.hidden=true);id('syncFile').open=true;
-    say('此浏览器没有开放 WebRTC，可用文件同步记录。');return;
+    say('浏览器无法使用加密配对，请通过 HTTPS 打开手记，或用文件同步。');return;
+  }
+  if(typeof RTCPeerConnection!=='function'){
+    oneScan.disabled=true;
+    intro.textContent='此浏览器不支持直连。扫码后可选择加密中转。';
   }
   id('copyPair').onclick=async()=>{
     try{await navigator.clipboard.writeText(out.value);toast('已复制')}
@@ -572,13 +577,14 @@ function syncDevices(invite=''){
     const method=offered;offered='';offerData(method);
   };
   async function sendChunks(channel,version){
-    const data=outbound,chunk=Math.min(16384,pc.sctp?.maxMessageSize||16384);
+    const data=outbound,chunk=channel.blockSize||Math.min(16384,pc?.sctp?.maxMessageSize||16384);
     outbound=null;
     for(let i=0;i<data.size;i+=chunk){
       while(channel.bufferedAmount>524288&&channel.readyState==='open')await new Promise(r=>setTimeout(r,40));
       const bytes=await data.slice(i,i+chunk).arrayBuffer();
       if(version!==seq||channel.readyState!=='open')return;
-      channel.send(bytes);
+      await channel.send(bytes);
+      if(version!==seq||channel.readyState!=='open')return;
       say('发送中 '+Math.floor(100*Math.min(data.size,i+chunk)/data.size)+'%');
     }
     sending=false;awaiting=true;refresh();say('已发送，等待对方预览确认。');
@@ -590,18 +596,24 @@ function syncDevices(invite=''){
       return;
     }
     dc=channel;dc.binaryType='arraybuffer';
+    let opened=false;
     dc.onopen=async()=>{
+      if(opened)return;
+      opened=true;
       if(version!==seq)return;
-      clearTimeout(timer);signaling?.abort();stopCamera();
-      const code=[session.localDescription,session.remoteDescription].map(d=>d.sdp.match(/a=fingerprint:sha-256 ([\w:]+)/i)?.[1]).sort().join('/');
-      const digits=await shaText(code);
+      clearTimeout(timer);stopCamera();
+      const code=channel.digits||[session.localDescription,session.remoteDescription].map(d=>d.sdp.match(/a=fingerprint:sha-256 ([\w:]+)/i)?.[1]).sort().join('/');
+      const digits=channel.digits||await shaText(code);
       if(version!==seq||channel.readyState!=='open')return;
+      qr.hidden=true;qr.width=qr.height=1;out.value=input.value='';
+      id('pairRoute').textContent=channel.relay?'已连接 · 加密中转。局域网未连通，选择发送后，资料会在本机加密并经 ppng.io 转发。':'已连接 · 局域网直传。资料只在两端传输。';
       id('pairDigits').textContent='核对码　'+digits.slice(0,4).toUpperCase()+' '+digits.slice(4,8).toUpperCase();
       id('pairedActions').hidden=false;id('pairRoles').hidden=true;steps.hidden=true;
       intro.textContent='确认两端核对码一致。任选一端发起同步，关闭窗口会断开。';
-      refresh();say('已连接。请选择数据来源和接收方式。');
+      refresh();say('请选择数据来源和接收方式。');
+      channel.start?.();
     };
-    dc.onclose=()=>{if(version===seq){drop();say('连接已断开。请确认两端都已刷新到最新版后重新配对。')}};
+    dc.onclose=e=>{if(version===seq){drop();intro.textContent='连接已断开。';say(e?.reason||'请重新发起配对。')}};
     dc.onmessage=async e=>{
       if(version!==seq)return;
       try{
@@ -650,136 +662,116 @@ function syncDevices(invite=''){
         }
       }catch(err){if(version===seq){drop();error(err)}}
     };
+    if(channel.readyState==='open')dc.onopen();
   }
   async function pair(first,offer=''){
     drop();
     const version=seq;
     firstRole=first;
     const controller=signaling=new AbortController(),automatic=oneScan.checked;
-    id('oneScanInfo').hidden=true;fallback.hidden=true;
-    intro.textContent=first?'请用另一台设备扫描发起码。':'扫描另一台设备的发起码，或从相册选择截图。';
-    let quick=false;
-    function manualAnswer(){
-      if(version!==seq||session.remoteDescription||dc?.readyState==='open')return;
-      quick=false;fallback.hidden=true;other.hidden=false;
-      intro.textContent='手动配对 · 在本机扫描另一端的回应码，或粘贴截图。';
-      say('可在另一台设备点「显示回应码」。');
-    }
-    fallback.onclick=manualAnswer;
+    id('oneScanInfo').hidden=true;
+    const active=()=>version===seq&&!controller.signal.aborted;
+    const report=msg=>{if(active())say(msg)};
+    const failPair=err=>{
+      if(!active())return;
+      drop();intro.textContent='配对未完成，两端都没有写入记录。';
+      error(err);
+    };
+    intro.textContent=first?(automatic?'另一端用「扫码加入」扫一次，3 分钟内有效。':'离线互扫 · 请用另一端扫描发起码。'):'扫描另一端的发起码，或从相册选择截图。';
     steps.hidden=false;own.hidden=true;qr.hidden=saveQr.hidden=true;
-    other.hidden=false;manual.open=ownText.open=false;input.value=out.value='';
-    id('pairRoles').hidden=false;id('inviteButtons').hidden=true;
-    fallback.textContent='没有连上？改用回应码';
+    other.hidden=first;manual.open=ownText.open=false;input.value=out.value='';
+    id('pairRoles').hidden=id('inviteButtons').hidden=true;
     scan.textContent=first?'扫描回应码':'扫描发起码';
-    apply.textContent=first?'完成配对':'生成回应码';
-    input.placeholder=first?'粘贴另一台设备的回应码':'粘贴发起设备的发起码';
+    apply.textContent=first?'完成配对':'连接';
+    input.placeholder=first?'粘贴另一端的回应码':'粘贴发起端的配对码或链接';
     id('pairedActions').hidden=true;
     enablePairing(false);
-    const session=pc=new RTCPeerConnection({iceServers:[]});
-    session.ondatachannel=e=>listen(e.channel,session,version);
-    session.onconnectionstatechange=()=>{
-      if(version===seq&&session.connectionState==='failed')say('连接失败，请确认两台设备在同一网络，或改用同步文件。');
-    };
+    function localPeer(){
+      if(pc)return pc;
+      if(typeof RTCPeerConnection!=='function')throw Error('此浏览器没有开放 WebRTC。请双方启用联网单次扫码。');
+      const session=pc=new RTCPeerConnection({iceServers:[]});
+      session.ondatachannel=e=>listen(e.channel,session,version);
+      session.onconnectionstatechange=()=>{
+        if(active()&&session.connectionState==='failed')failPair(Error('局域网直连失败，请改用联网单次扫码。'));
+      };
+      return session;
+    }
     async function output(code){
-      if(version!==seq||dc?.readyState==='open'||(first&&session.remoteDescription))return;
+      if(!active()||dc?.readyState==='open')return;
       out.value=code;own.hidden=false;
-      id('codeLabel').textContent=first?'发起码':'回应码';
+      id('codeLabel').textContent=first?(automatic?'单次配对码':'离线发起码'):'离线回应码';
       try{
-        await showPairQr(qr,first,code,()=>version===seq);
-        if(version!==seq||dc?.readyState==='open'||(first&&session.remoteDescription))return;
+        await showPairQr(qr,first,code,()=>active()&&dc?.readyState!=='open');
+        if(!active()||dc?.readyState==='open')return;
         saveQr.hidden=false;
-        if(quick)say('等待扫码，3 分钟内有效。无需回扫。');
-        else say(first?'请在另一端扫码后，用本机扫描回应码。':'请在发起设备点「扫描回应码」，也可使用图片或文字配对。');
       }catch{
-        if(version!==seq)return;
-        ownText.open=true;say('当前无法显示二维码，请复制文字配对码。');
+        if(!active())return;
+        ownText.open=true;report('二维码组件加载失败，可复制文字配对码。');
       }
     }
+    async function online(code){
+      try{
+        const channel=await JournalLink.connect(code,first,controller.signal,report,()=>directCandidate(controller.signal));
+        if(!active()){channel.close();return}
+        listen(channel,null,version);
+      }catch(e){failPair(e)}
+    }
     apply.onclick=async()=>{
-      if(version!==seq||!input.value.trim())return say('请先扫码或输入配对码。');
+      if(!active()||!input.value.trim())return report('请先扫码或输入配对码。');
       stopCamera();enablePairing(false);
       try{
         const code=parsePairQr(input.value.trim(),first);
-        const single=!first&&oneScanPattern.exec(code);
-        const sdp=await decodePairing(single?single[2]:code);
-        if(version!==seq)return;
-        say(first?'正在连接…':'正在生成回应码…');
+        if(JournalLink.valid(code)){
+          if(!automatic)throw Error('这是联网配对码。请取消本次配对后，勾选联网单次扫码，或让发起端选择离线互扫。');
+          other.hidden=true;
+          intro.textContent='正在配对，请保持两端页面打开。';
+          return await online(code);
+        }
+        if(automatic)throw Error('对方使用了旧版或离线配对码。请在两端打开 v60，勾选「联网单次扫码」后重新发起。');
+        const sdp=await decodePairing(code);
+        if(!active())return;
+        const session=localPeer();
+        report(first?'正在连接…':'正在生成离线回应码…');
         await session.setRemoteDescription({type:first?'answer':'offer',sdp});
-        if(version!==seq)return;
-        other.hidden=own.hidden=fallback.hidden=true;
+        if(!active())return;
+        other.hidden=own.hidden=true;
         if(!first){
           const answer=await gatherPairing(session,await session.createAnswer());
-          if(version!==seq)return;
-          const showAnswer=async()=>{
-            if(version!==seq||dc?.readyState==='open')return;
-            clearTimeout(timer);fallback.hidden=true;
-            intro.textContent='请让发起设备扫描回应码。';
-            await output(answer);
-          };
-          if(single&&automatic){
-            intro.textContent='已扫码，正在自动连接。';
-            say('正在回传加密的配对回应…');
-            timer=setTimeout(()=>controller.abort(),8500);
-            try{
-              await postReply(code,answer,controller.signal);
-              clearTimeout(timer);
-              if(version!==seq||dc?.readyState==='open')return;
-              say('已回传，等待设备直连。无需回扫。');
-              fallback.hidden=false;fallback.textContent='显示回应码';fallback.onclick=showAnswer;
-              timer=setTimeout(showAnswer,16000);
-              return;
-            }catch{
-              if(version!==seq||dc?.readyState==='open')return;
-              clearTimeout(timer);
-            }
-          }
-          await showAnswer();
+          if(!active())return;
+          intro.textContent='离线互扫 · 请让发起设备扫描回应码。';
+          report('等待发起端回扫。');await output(answer);
         }else{
-          controller.abort();
-          intro.textContent='已收到回应，正在建立设备直连。';
+          intro.textContent='已收到回应，正在建立局域网直连。';
         }
-        if(version===seq&&dc?.readyState!=='open')timer=setTimeout(()=>say('尚未连上，请确认在同一 Wi-Fi 下，或改用同步文件。'),60000);
+        if(active()&&dc?.readyState!=='open')timer=setTimeout(()=>failPair(Error('离线互扫超时，请改用联网单次扫码。')),90000);
       }catch(e){
-        if(version!==seq)return;
-        other.hidden=false;
-        if(session.remoteDescription){
-          say('连接没有完成，请重新发起配对，或使用同步文件。');
-        }else{
-          error(e);enablePairing(true);
-        }
+        if(!active())return;
+        if(pc?.remoteDescription)return failPair(e);
+        other.hidden=false;error(e);enablePairing(true);
       }
     };
-    if(first){
-      listen(session.createDataChannel('interlude-2',{ordered:true}),session,version);
-      say('正在生成发起码…');
-      const offerCode=await gatherPairing(session,await session.createOffer());
-      if(version!==seq)return;
-      let code=offerCode;
-      if(automatic){
-        say('正在准备单次扫码…');
-        try{
-          const inviteCode=singleInvite(offerCode);
-          quick=await waitForReply(inviteCode,controller.signal,answer=>{
-            if(version!==seq||session.remoteDescription||apply.disabled)return;
-            input.value=answer;apply.click();
-          },manualAnswer);
-          if(quick)code=inviteCode;
-        }catch{quick=false}
+    try{
+      if(first&&automatic){
+        const code=JournalLink.invite();
+        report('等待另一端扫码…');
+        await output(code);
+        if(active())await online(code);
+      }else if(first){
+        const session=localPeer();
+        listen(session.createDataChannel('interlude-2',{ordered:true}),session,version);
+        report('正在生成离线发起码…');
+        await output(await gatherPairing(session,await session.createOffer()));
+        if(active()){other.hidden=false;enablePairing(true);report('请在另一端扫码后，用本机扫描回应码。')}
+      }else{
+        enablePairing(true);
+        if(offer){input.value=offer;apply.click()}
+        else cameraOn();
       }
-      if(version!==seq)return;
-      other.hidden=quick;fallback.hidden=!quick;
-      intro.textContent=quick?'另一端打开「设备同步 → 扫码加入」，扫一次即可。':
-        (automatic?'单次扫码服务暂不可用。':'离线配对。')+'请两端互扫。';
-      enablePairing(true);
-      await output(code);
-    }else{
-      enablePairing(true);
-      if(offer){input.value=offer;apply.click()}
-      else cameraOn();
-    }
+    }catch(e){failPair(e)}
   }
   buttons.forEach((b,i)=>b.onclick=()=>pair(!i).catch(error));
   if(invite){
+    if(!JournalLink.valid(invite)&&!invite.startsWith('MJ3.'))oneScan.checked=false;
     id('pairRoles').hidden=true;id('inviteButtons').hidden=false;
     intro.textContent='收到手记配对邀请。请确认是自己的设备发起的，加入后不会自动发送记录。';
     id('acceptInvite').onclick=()=>pair(false,invite).catch(error);

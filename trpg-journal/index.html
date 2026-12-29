@@ -1,9 +1,9 @@
 <!doctype html>
 <html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="journal-version" content="59">
+<meta name="journal-version" content="60">
 <meta name="theme-color" content="#ffffff"><meta name="referrer" content="no-referrer">
-<title>幕间手记 · 模组库</title><link rel="icon" href="mark.svg?v=59">
+<title>幕间手记 · 模组库</title><link rel="icon" href="mark.svg?v=60">
 <script>
 let boothPickup='',syncInvite='';
 if(location.hash.startsWith('#pair=')){
@@ -16,22 +16,24 @@ if(location.hash.startsWith('#booth-page=')){
 }
 </script>
 <script>try{if(localStorage.getItem('interlude:theme')==='night')document.documentElement.dataset.theme='night'}catch{}</script>
-<link rel="stylesheet" href="style.css?v=59">
-<script src="covers.js?v=59" defer></script>
-<script src="poster.js?v=59" defer></script>
-<script src="translation.js?v=59" defer></script>
-<script src="translation-settings.js?v=59" defer></script>
-<script src="providers.js?v=59" defer></script>
-<script src="sync.js?v=59" defer></script>
-<script src="booth.js?v=59" defer></script>
-<script src="catalog.js?v=59" defer></script>
-<script src="organize.js?v=59" defer></script>
-<script src="pool.js?v=59" defer></script>
-<script src="app.js?v=59" defer></script>
+<link rel="stylesheet" href="style.css?v=60">
+<script src="covers.js?v=60" defer></script>
+<script src="poster.js?v=60" defer></script>
+<script src="translation.js?v=60" defer></script>
+<script src="translation-settings.js?v=60" defer></script>
+<script src="providers.js?v=60" defer></script>
+<script src="pair-link.js?v=60" defer></script>
+<script src="webdav.js?v=60" defer></script>
+<script src="sync.js?v=60" defer></script>
+<script src="booth.js?v=60" defer></script>
+<script src="catalog.js?v=60" defer></script>
+<script src="organize.js?v=60" defer></script>
+<script src="pool.js?v=60" defer></script>
+<script src="app.js?v=60" defer></script>
 </head><body>
 <button hidden id="shade" aria-label="收起侧栏"></button>
 <aside id="rail">
-<button id="home" class="brand" title="返回全部模组"><img src="mark.svg?v=59" width="40" height="40" alt=""><span><strong id="journalName">幕间手记</strong><small>TRPG JOURNAL</small></span></button>
+<button id="home" class="brand" title="返回全部模组"><img src="mark.svg?v=60" width="40" height="40" alt=""><span><strong id="journalName">幕间手记</strong><small>TRPG JOURNAL</small></span></button>
 <div class="scroller">
 <div id="shortcuts"></div>
 <button class="railItem" id="authors" data-icon="users">作者</button>
@@ -39,7 +41,7 @@ if(location.hash.startsWith('#booth-page=')){
 <section><div class="between railHead">标签<button class="icon" id="newTag" title="管理标签" aria-label="管理标签" data-icon="plus"></button></div><div id="tags"></div></section>
 </div>
 <div class="railFoot"><button id="more" aria-expanded="false" data-icon="settings">设置与备份</button><button id="theme" class="icon"></button>
-<nav hidden id="menu"><button id="settings" data-icon="settings">网站设置</button><button id="translationSettings" data-icon="book">翻译与密钥</button><button id="syncDevices" data-icon="export">设备同步</button><button id="restoreCovers" data-icon="pic">补齐 BOOTH 封面</button><button id="data" data-icon="export">数据备份</button></nav></div>
+<nav hidden id="menu"><button id="settings" data-icon="settings">网站设置</button><button id="translationSettings" data-icon="book">翻译与密钥</button><button id="cloudSync" data-icon="upload">云端同步 · WebDAV</button><button id="syncDevices" data-icon="export">设备同步</button><button id="restoreCovers" data-icon="pic">补齐 BOOTH 封面</button><button id="data" data-icon="export">数据备份</button></nav></div>
 </aside>
 <main>
 <div id="notice" hidden></div>

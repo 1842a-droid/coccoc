@@ -1276,3 +1276,21 @@ summary{color:var(--soft);font-weight:600}
 #syncReview .formEnd{flex-wrap:wrap}
 #morePhotos{white-space:normal;min-width:95px}
 @media(max-width:380px){.syncFields{grid-template-columns:1fr}}
+
+#pairPanel{min-width:0}
+#pairPanel:has(#pairRoles:not([hidden])) #pairIntro{line-height:1.6}
+#pairPanel .note{overflow-wrap:anywhere}
+#oneScanInfo{display:grid;gap:5px}
+#pairRoute{font-size:13px;line-height:1.65}
+#pairDigits{font-size:clamp(15px,4vw,19px)}
+#davPanel{gap:12px;min-width:0}
+#davPanel label:not(.check){display:grid;gap:5px;font-size:13px;color:var(--muted);min-width:0}
+#davPanel :is(select,input:not([type=checkbox])){width:100%;font-size:15px;min-width:0;color:var(--ink)}
+#davPanel .two{gap:9px}
+#davPanel button{padding-inline:8px;white-space:normal}
+#davPanel .link{font-size:13px;display:inline-flex;min-height:26px;padding:0}
+#davPanel .sub{line-height:1.55;overflow-wrap:anywhere}
+#davBridge:empty{display:none}
+#davUp,#davDown{min-height:44px;font-size:14px}
+#pairState:not(:empty){border-left:3px solid var(--p);padding-left:10px;color:var(--ink)}
+@media(max-width:400px){#davPanel .two:has(input){grid-template-columns:1fr}}
