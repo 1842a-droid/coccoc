@@ -1265,3 +1265,14 @@ summary{color:var(--soft);font-weight:600}
 #pairSteps #pairQr[hidden],#cameraWrap[hidden],#inviteButtons[hidden],#pairRoles[hidden]{display:none}
 
 .authorNote{margin:.15rem 0 .35rem;white-space:pre-wrap;flex-basis:100%}.authorRow{flex-wrap:wrap}.noteBtn{font-size:.85em;white-space:nowrap}
+
+#syncChoices,#pullInvite,#planDetails{gap:10px;min-width:0}
+.syncFields label,#syncReview>label{display:grid;gap:5px;font-size:13px;color:var(--muted);min-width:0}
+.syncFields select,#receiveMode{min-width:0;width:100%;color:var(--ink);font-size:14px;padding-inline:9px;min-height:42px}
+#syncHint.red{color:#b43e50}
+[data-theme=night] #syncHint.red{color:#ff96a2}
+#mergeNotes.danger{background:#ab3147;color:white}
+#planDetails .poolList:empty{display:none}
+#syncReview .formEnd{flex-wrap:wrap}
+#morePhotos{white-space:normal;min-width:95px}
+@media(max-width:380px){.syncFields{grid-template-columns:1fr}}

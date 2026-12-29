@@ -111,11 +111,11 @@ function readerTip(){
   return document.documentElement.dataset.boothReader==='no-api'?'脚本未获得跨站请求权限，请检查 Via 或油猴授权。':'链接获取需要 BOOTH 读取脚本。安装并启用后请刷新手记。';
 }
 function addScriptHelp(el,always=false){
-  if(!always&&installed()&&document.documentElement.dataset.boothCovers ==='1'&&document.documentElement.dataset.boothAdult==='1')return;
+  if(!always&&installed()&&document.documentElement.dataset.boothCovers ==='1'&&document.documentElement.dataset.boothAutoCover==='1')return;
   const link='https://1842a-droid.github.io/coccoc/trpg-journal/booth-reader.user.js';
   const info=document.createElement('div');
   info.className='sub scriptHelp';
-  info.innerHTML='<span>'+(installed()?'请更新读取脚本到 1.5.0（支持 R18 商品、书签和批量补图）。':readerTip())+'</span> <a class="linkout" href="'+link+'" target="_blank" rel="noopener">安装脚本 ↗</a> <button type="button" class="link">复制 Via 脚本链接</button>';
+  info.innerHTML='<span>'+(installed()?'请更新读取脚本到 1.5.1（书签自动保存首图）。':readerTip())+'</span> <a class="linkout" href="'+link+'" target="_blank" rel="noopener">安装脚本 ↗</a> <button type="button" class="link">复制 Via 脚本链接</button>';
   info.querySelector('button').onclick=async()=>{
     try{await navigator.clipboard.writeText(link);toast('已复制脚本网址')}
     catch{prompt('请复制脚本网址',link)}
@@ -690,29 +690,25 @@ function boothInput(x, paint, quick) {
       (p.shop ? '已将店铺名填为作者。' : '');
     paint();
     editor.import(v.story);
-    area.innerHTML =
-      (p.images.length
-        ? '<div class="thumbs">' +
-          p.images
-            .map(
-              (a, i) =>
-                '<button type="button" data-photo="' +
-                i +
-                '" title="第 ' +
-                (i + 1) +
-                ' 张">' +
-                thumbHTML(p, i) +
-                '</button>',
-            )
-            .join('') +
-          '</div><p class="sub" id="photoState"></p>'
-        : '') +
-      '<button type="button" class="link" id="useOriginal">使用商品原名</button>';
+    // Do not put the other URLs in the DOM until the user asks for them.
+    // The automatic import can also reuse its saved image for the first thumbnail.
+    const photoButton = i => '<button type="button" data-photo="'+i+'" title="第 '+(i+1)+' 张">'+
+      (i===0 ? '首图' : thumbHTML(p,i))+'</button>';
+    area.innerHTML = (p.images.length
+      ? '<div class="thumbs">'+photoButton(0)+
+        (p.images.length>1 ? '<button type="button" class="link" id="morePhotos">查看其余 '+(p.images.length-1)+' 张</button>' : '')+
+        '</div><p class="sub" id="photoState"></p>'
+      : '') + '<button type="button" class="link" id="useOriginal">使用商品原名</button>';
     id('useOriginal').onclick = () => {
       id('ftitle').value = p.original;
     };
-    const buttons = $$('[data-photo]');
+    const strip=area.querySelector('.thumbs'), more=id('morePhotos');
+    if(more)more.onclick=()=>{
+      more.remove();
+      strip.insertAdjacentHTML('beforeend',p.images.slice(1).map((_,i)=>photoButton(i+1)).join(''));
+    };
     async function pick(i) {
+      const previousImage=x.image,previousDesign=x.design;
       let seq = ++current;
       submit.disabled = true;
       go.disabled = true;
@@ -734,13 +730,27 @@ function boothInput(x, paint, quick) {
       try {
         let data = await fetchArt(p, i, pending.signal);
         if (seq !== current || !area.isConnected) return;
+        if(x.image!==previousImage||x.design!==previousDesign||submit.dataset.uploading==='1'){
+          photo.textContent='已保留手动选择的封面。';
+          return;
+        }
         x.image = data;
         paint();
-        buttons.forEach((b, j) => b.classList.toggle('selected', j === i));
+        strip.querySelectorAll('[data-photo]').forEach(b=>{
+          const active=Number(b.dataset.photo)===i;
+          b.classList.toggle('selected',active);
+          if(active&&i===0){
+            const img=document.createElement('img');
+            img.alt='商品图 1';img.src=data;b.replaceChildren(img);
+          }
+        });
         photo.textContent = '已选择第 ' + (i + 1) + ' 张，保存后封面留在本机。';
       } catch (e) {
-        if (seq === current && area.isConnected)
-          photo.textContent = (e.message || '封面读取失败。') + '可以换图或手动上传。';
+        if (seq === current && area.isConnected){
+          if(i===0)strip.querySelector('[data-photo="0"]').innerHTML=thumbHTML(p,0);
+          photo.textContent = (p.direct&&document.documentElement.dataset.boothAutoCover!=='1'
+            ?'书签自动保存首图需更新 BOOTH 读取脚本至 1.5.1。':e.message || '封面读取失败。') + '可以重试、换图或手动上传。';
+        }
       } finally {
         if (seq === current) {
           submit.disabled = submit.dataset.translating==='1'||submit.dataset.uploading==='1';
@@ -748,21 +758,20 @@ function boothInput(x, paint, quick) {
         }
       }
     }
-    buttons.forEach(
-      (b, i) =>
-        (b.onclick = () => {
-          if (!installed() && (p.direct||p.fromFile) && !p.images[i].data) {
-            let u = p.images[i]?.thumb;
-            if (/^https:\/\/booth\.pximg\.net\//.test(u))
-              window.open(u.replace(/\/c\/[^/]+\//, '/'), '_blank', 'noopener,noreferrer');
-            return;
-          }
-          pick(i);
-        }),
-    );
-    if(buttons.length&&p.direct)id('photoState').textContent=installed()?'点击一张小图，由读取脚本保存为封面。':'点小图可打开原图。自动保存封面需要安装上方的读取脚本。';
-    else if (buttons.length && (!p.fromFile || p.images[0].data)) pick(0);
-    else if (buttons.length) id('photoState').textContent = installed()?'点击一张小图，由读取脚本保存为封面。':'点选商品图后可手动保存原图并上传。';
+    if(!strip)return;
+    strip.onclick=e=>{
+      const b=e.target.closest('[data-photo]');
+      if(!b)return;
+      const i=Number(b.dataset.photo);
+      if(!installed() && (p.direct||p.fromFile) && !p.images[i].data){
+        const u=p.images[i].thumb;
+        if(/^https:\/\/booth\.pximg\.net\//.test(u))
+          window.open(u.replace(/\/c\/[^/]+\//, '/'), '_blank', 'noopener,noreferrer');
+        return;
+      }
+      pick(i);
+    };
+    pick(0);
   }
   go.onclick = async () => {
     let no = parseNo(input.value);
@@ -902,7 +911,7 @@ function batchDialog(dest = 'played') {
           x = draftOf(p, i),
           warn = p.warning ? ' · 仅基本资料' : '';
         if (signal.aborted) return;
-        if (withArt && p.images.length && (links||p.images[0].data||installed()))
+        if (withArt && p.images.length)
           try {
             x.image = await fetchArt(p, 0, signal);
           } catch {

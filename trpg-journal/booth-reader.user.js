@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         幕间手记 · BOOTH 读取
 // @namespace    https://1842a-droid.github.io/coccoc/
-// @version      1.5.0
+// @version      1.5.1
 // @updateURL    https://1842a-droid.github.io/coccoc/trpg-journal/booth-reader.user.js
 // @downloadURL  https://1842a-droid.github.io/coccoc/trpg-journal/booth-reader.user.js
 // @noframes
@@ -35,6 +35,9 @@
   }
   if (root.dataset.boothReaderProtocol === '2') return;
   const images = new Map();
+  // A bookmark opens a fresh page without an editor click. Permit only one
+  // anonymous first-image read for that draft, never a product or shop request.
+  let firstDraft=true;
   let coverAccess = null, shopAccess = false,
     until = 0,
     quota = 0,
@@ -355,13 +358,18 @@
     if ((!m && !shop) || typeof key !== 'string' || !key || key.length > 80) return;
     const respond = (value, error) => send({ key, value, error });
     const progress = (stage) => send({ key, stage });
+    const draft=firstDraft&&m&&m[2]==='0'&&valid(data.photo,m[1])&&
+      document.querySelector('dialog[open] #fbooth')?.value===m[1]&&
+      document.querySelector('dialog[open] #fetchArea [data-photo="0"]')&&
+      !coverAccess&&!shopAccess&&(quota<=0||Date.now()>until);
+    if(draft)firstDraft=false;
     if (shopAccess !== !!shop) return respond(null, '请点击对应的读取按钮。');
     if (active) return respond(null, '上一次读取还在进行，请稍后再试。');
-    if (Date.now() > until || quota <= 0) return respond(null, '请在表单内再次点击获取。');
+    if (!draft && (Date.now() > until || quota <= 0)) return respond(null, '请在表单内再次点击获取。');
     if (coverAccess && (!m || m[2]!=='0' || !coverAccess.delete(m[1])))
       return respond(null,'请重新点「补齐 BOOTH 封面」。');
     active = true;
-    quota--;
+    if(!draft)quota--;
     try {
       if (shop) {
         progress('店铺目录');
@@ -416,8 +424,9 @@
   root.dataset.boothCovers = '1';
   root.dataset.boothVariants = '1';
   root.dataset.boothShop = '1';
+  root.dataset.boothAutoCover = '1';
   root.dataset.boothAdult = '1';
-  root.dataset.boothReaderVersion = '1.5.0';
+  root.dataset.boothReaderVersion = '1.5.1';
   root.dataset.boothReaderProtocol = '2';
   root.dataset.boothReader = '1';
 })();
