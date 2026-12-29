@@ -1,10 +1,60 @@
 <!doctype html>
 <html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="journal-version" content="61">
+<meta name="journal-version" content="62">
 <meta name="theme-color" content="#ffffff"><meta name="referrer" content="no-referrer">
-<title>幕间手记 · 模组库</title><link rel="icon" href="mark.svg?v=61">
+<title>幕间手记 · 模组库</title><link rel="icon" href="mark.svg">
 <script>
+const journalBuild=Number(document.querySelector('meta[name="journal-version"]').content);
+(()=>{
+  const url=new URL(location.href);
+  const refreshing=url.searchParams.has('_fresh');
+  if(refreshing||url.searchParams.has('v')){
+    url.searchParams.delete('v');
+    url.searchParams.delete('_fresh');
+    history.replaceState(history.state,'',url.pathname+url.search+url.hash);
+  }
+  if(!/^https?:$/.test(location.protocol))return;
+  // Never reload an incoming invitation/import, a restored page or a session in use.
+  let touched=!!url.hash||refreshing;
+  for(const event of ['pointerdown','keydown','input','click','touchstart','pagehide']){
+    addEventListener(event,()=>{touched=true},{capture:true,once:true,passive:true});
+  }
+  let last=0;
+  async function check(startup){
+    const now=Date.now();
+    const button=document.getElementById('journalUpdate');
+    if(document.hidden||now-last<300000||!button.hidden)return;
+    last=now;
+    try{
+      const response=await fetch('./index.html?_check='+now,{
+        cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'
+      });
+      if(!response.ok)return;
+      const match=(await response.text()).match(/<meta name="journal-version" content="(\d+)">/);
+      if(!match||Number(match[1])<=journalBuild)return;
+      const refresh=()=>{
+        if(document.querySelector('dialog[open]'))return;
+        const next=new URL(location.href);
+        next.searchParams.set('_fresh',String(now));
+        location.replace(next.href);
+      };
+      if(startup&&!touched&&!document.hidden&&!location.hash&&
+         !document.querySelector('dialog[open],input:focus,textarea:focus,select:focus')&&
+         !document.getElementById('search').value&&!scrollY){
+        refresh();
+      }else{
+        button.onclick=refresh;
+        button.hidden=false;
+      }
+    }catch{} // Offline use must not depend on this check.
+  }
+  addEventListener('DOMContentLoaded',()=>{
+    if(!refreshing)check(true);
+    document.addEventListener('visibilitychange',()=>check(false));
+    addEventListener('pageshow',e=>{if(e.persisted)check(false)});
+  },{once:true});
+})();
 let boothPickup='',syncInvite='';
 if(location.hash.startsWith('#pair=')){
   syncInvite=location.hash.slice(6,36007);
@@ -16,24 +66,18 @@ if(location.hash.startsWith('#booth-page=')){
 }
 </script>
 <script>try{if(localStorage.getItem('interlude:theme')==='night')document.documentElement.dataset.theme='night'}catch{}</script>
-<link rel="stylesheet" href="style.css?v=61">
-<script src="covers.js?v=61" defer></script>
-<script src="poster.js?v=61" defer></script>
-<script src="translation.js?v=61" defer></script>
-<script src="translation-settings.js?v=61" defer></script>
-<script src="providers.js?v=61" defer></script>
-<script src="pair-link.js?v=61" defer></script>
-<script src="webdav.js?v=61" defer></script>
-<script src="sync.js?v=61" defer></script>
-<script src="booth.js?v=61" defer></script>
-<script src="catalog.js?v=61" defer></script>
-<script src="organize.js?v=61" defer></script>
-<script src="pool.js?v=61" defer></script>
-<script src="app.js?v=61" defer></script>
+<script>
+{
+  const style=document.createElement('link');
+  style.rel='stylesheet';
+  style.href='style.css?v='+journalBuild;
+  document.head.append(style);
+}
+</script>
 </head><body>
 <button hidden id="shade" aria-label="收起侧栏"></button>
 <aside id="rail">
-<button id="home" class="brand" title="返回全部模组"><img src="mark.svg?v=61" width="40" height="40" alt=""><span><strong id="journalName">幕间手记</strong><small>TRPG JOURNAL</small></span></button>
+<button id="home" class="brand" title="返回全部模组"><img src="mark.svg" width="40" height="40" alt=""><span><strong id="journalName">幕间手记</strong><small>TRPG JOURNAL</small></span></button>
 <div class="scroller">
 <div id="shortcuts"></div>
 <button class="railItem" id="authors" data-icon="users">作者</button>
@@ -44,6 +88,7 @@ if(location.hash.startsWith('#booth-page=')){
 <nav hidden id="menu"><button id="settings" data-icon="settings">网站设置</button><button id="translationSettings" data-icon="book">翻译与密钥</button><button id="cloudSync" data-icon="upload">云端同步 · WebDAV</button><button id="syncDevices" data-icon="export">设备同步</button><button id="restoreCovers" data-icon="pic">补齐 BOOTH 封面</button><button id="data" data-icon="export">数据备份</button></nav></div>
 </aside>
 <main>
+<button hidden id="journalUpdate" type="button">有新版本 · 刷新手记</button>
 <div id="notice" hidden></div>
 <header>
 <button id="drawer" class="icon" aria-label="打开侧栏" data-icon="menu"></button>
@@ -67,4 +112,14 @@ if(location.hash.startsWith('#booth-page=')){
 <footer id="counts"></footer>
 </main>
 <dialog id="box"><div class="modalHead"><h2></h2><button data-icon="x" id="close" class="icon" aria-label="关闭"></button></div><div id="body"></div></dialog>
-<div id="toast" role="status"></div></body></html>
+<div id="toast" role="status"></div>
+<script>
+// Load in dependency order after the journal markup. Only the build meta changes on release.
+for(const file of ["covers.js","poster.js","translation.js","translation-settings.js","providers.js","pair-link.js","webdav.js","sync.js","booth.js","catalog.js","organize.js","pool.js","app.js"]){
+  const script=document.createElement('script');
+  script.async=false;
+  script.src=file+'?v='+journalBuild;
+  document.head.append(script);
+}
+</script>
+</body></html>

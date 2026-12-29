@@ -12,7 +12,7 @@ async function takeBoothPage(){
   const send=data=>{
     let value=encodeURIComponent(JSON.stringify(data));
     if(value.length>185000)return alert('这一页资料过长，请改用保存网页导入。');
-    L.assign('https://1842a-droid.github.io/coccoc/trpg-journal/index.html?v=57#booth-page='+value);
+    L.assign('https://1842a-droid.github.io/coccoc/trpg-journal/index.html#booth-page='+value);
   };
   if(/年齢確認|年龄确认|年齡確認|Just a moment|Access denied/i.test(D.title))return alert('请先在 BOOTH 完成年龄确认，等商品显示后再点书签。');
   if(id){
@@ -138,7 +138,7 @@ drag.onclick=e=>{
   message.textContent='电脑请拖到书签栏。手机请用下方的复制按钮。';
 };
 raw.value=bookmark;
-const small=String.raw`javascript:void(function(){var h=location.hostname.match(/^(?:([\w-]+)\.)?booth\.pm$/),m=location.pathname.match(/\/items\/(\d+)/);if(h&&(m||h[1]))location.assign('https://1842a-droid.github.io/coccoc/trpg-journal/index.html?v=57#booth'+(m?'='+m[1]:'-shop='+h[1]))})()`;
+const small=String.raw`javascript:void(function(){var h=location.hostname.match(/^(?:([\w-]+)\.)?booth\.pm$/),m=location.pathname.match(/\/items\/(\d+)/);if(h&&(m||h[1]))location.assign('https://1842a-droid.github.io/coccoc/trpg-journal/index.html#booth'+(m?'='+m[1]:'-shop='+h[1]))})()`;
 document.getElementById('copyShort').onclick=async()=>{
   try{await navigator.clipboard.writeText(small);message.textContent='短书签已复制，替换书签网址即可。'}
   catch{raw.hidden=false;raw.value=small;raw.focus();raw.select();message.textContent='请复制下方短书签。'}

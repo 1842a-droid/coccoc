@@ -197,7 +197,7 @@ function getQrLibrary(scanner){
 function pairPayload(first,code){
   if(!first)return 'MJ55A:'+code;
   const page=new URL('index.html',location.href);
-  page.search='?v=61';page.hash='pair='+code;
+  page.hash='pair='+code;
   return page.href;
 }
 function parsePairQr(text,first){
@@ -213,7 +213,7 @@ function parsePairQr(text,first){
     code=url.hash.slice(6);
   }else if(s.startsWith('MJ'))code=s;
   if(!first&&JournalLink.valid(code))return code;
-  if(/^MJ3\./.test(code))throw Error('这是旧版配对码。请刷新发起端，在「设备同步 · v61」重新发起。');
+  if(/^MJ3\./.test(code))throw Error('这是旧版配对码。请刷新发起端，在「设备同步」重新发起。');
   if(!/^MJ(?:1[ZT]|2T)[a-zA-Z0-9+/]+={0,2}$/.test(code)||code.length>36000)throw Error('二维码不是有效的手记配对码。');
   return code;
 }
@@ -406,7 +406,7 @@ const JournalPack=(()=>{
 })();
 function syncDevices(invite='',cloud=false){
   if(typeof invite!=='string')invite='';
-  modal(cloud?'云端同步 · WebDAV':'设备同步 · v61','<div class="stack pairing">'+
+  modal(cloud?'云端同步 · WebDAV':'设备同步','<div class="stack pairing">'+
     (cloud?WebDavSync.fields():'')+
     '<div class="stack" id="pairPanel" '+(cloud?'hidden':'')+'><div class="note" id="pairIntro">一端发起，另一端点「扫码加入」。扫一次即可，无需回应码。</div>'+
     '<div id="oneScanInfo"><label class="check"><input type="checkbox" id="oneScan" checked>联网单次扫码</label><div class="sub">通过 ppng.io 交换加密配对信息，优先局域网直连。直连失败可选择加密中转。服务能看到网络地址和流量大小。取消勾选可离线互扫。</div><button class="link" id="probePair">检查配对网络</button></div>'+
@@ -831,7 +831,7 @@ function syncDevices(invite='',cloud=false){
       qr.hidden=true;qr.width=qr.height=1;out.value=input.value='';
       id('pairRoute').textContent=channel.relay?'加密中转 · 未连通局域网。通过 ppng.io 传输。大量封面首次同步建议用 WebDAV。':'局域网直传 · 资料只在两端传输。';
       id('useCloud').hidden=!channel.relay;
-      if(!channel.fast&&channel.digits)id('pairRoute').textContent+=' 对方使用旧版本，刷新到 v61 可跳过相同图片。';
+      if(!channel.fast&&channel.digits)id('pairRoute').textContent+=' 对方使用旧版本，请在对方设备重新打开手记，以跳过相同图片。';
       id('pairDigits').textContent='核对码　'+digits.slice(0,4).toUpperCase()+' '+digits.slice(4,8).toUpperCase();
       id('pairedActions').hidden=false;id('pairRoles').hidden=true;steps.hidden=true;
       intro.textContent='确认两端核对码一致。任选一端发起同步，关闭窗口会断开。';
@@ -972,7 +972,7 @@ function syncDevices(invite='',cloud=false){
           intro.textContent='正在配对，请保持两端页面打开。';
           return await online(code);
         }
-        if(automatic)throw Error('对方使用了旧版或离线配对码。请在两端打开 v61，勾选「联网单次扫码」后重新发起。');
+        if(automatic)throw Error('对方使用了旧版或离线配对码。请在两端重新打开手记，勾选「联网单次扫码」后重新发起。');
         const sdp=await decodePairing(code);
         if(!active())return;
         const session=localPeer();
