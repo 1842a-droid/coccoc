@@ -274,15 +274,16 @@ function duration(s) {
 }
 function coverHTML(x) {
   return x.image
-    ? '<img loading="lazy" class="cover" src="' + x.image + '" alt="">'
+    ? '<img loading="lazy" decoding="async" class="cover" alt="">'
     : '<canvas class="cover" width="900" height="494" aria-hidden="true"></canvas>';
 }
 function scope() {
   return records();
 }
 function sorted(arr) {
+  const order=id('sort').value;
   return [...arr].sort((a, b) => {
-    switch (id('sort').value) {
+    switch (order) {
       case 'rating':
         return b.rating - a.rating;
       case 'title':
@@ -294,24 +295,40 @@ function sorted(arr) {
     }
   });
 }
-let coverObserver;
-function render() {
-  const all=scope(), rows=shown();
-  for(const k of selected)if(!all.some(x=>x.id===k))selected.delete(k);
-  const hours=all.reduce((n,x)=>n+(Number(x.hours)||0),0);
-  id('journalName').textContent=prefs.name;
-  id('counts').textContent=`${all.length} 个模组　·　${+hours.toFixed(1)} 小时`;
-  renderRail(rows);
-  for (let v of ['grid', 'list']) id(v).classList.toggle('active', prefs.view === v);
-  const cards = id('cards');
+let coverObserver,stopCards;
+function render(searchOnly=false) {
+  cancelSearch();
+  const all=scope(),rows=shown(all);
+  if(searchOnly===true){
+    id('num').textContent=rows.length;
+  }else{
+    if(selected.size){
+      const ids=new Set(all.map(x=>x.id));
+      for(const k of selected)if(!ids.has(k))selected.delete(k);
+    }
+    const hours=all.reduce((n,x)=>n+(Number(x.hours)||0),0);
+    id('journalName').textContent=prefs.name;
+    id('counts').textContent=`${all.length} 个模组　·　${+hours.toFixed(1)} 小时`;
+    renderRail(rows,all);
+    for (let v of ['grid','list']) id(v).classList.toggle('active',prefs.view===v);
+  }
+  const cards=id('cards');
+  const pageSize=matchMedia('(max-width:680px)').matches?12:24;
+  const reuse=new Map();
+  if(searchOnly===true){
+    for(const card of cards.querySelectorAll('.card'))reuse.set(card.dataset.key,card);
+  }
+  const restore=searchOnly!==true&&window.scrollY>0?cards.childElementCount:0;
+  stopCards?.();
   coverObserver?.disconnect();
-  if (rows.length > 15 && typeof IntersectionObserver !== 'undefined') {
+  if (typeof IntersectionObserver !== 'undefined') {
     coverObserver = new IntersectionObserver(
       (entries, obs) => {
         for (const entry of entries) {
-          if (!entry.isIntersecting || !entry.target.isConnected) continue;
+          if (obs!==coverObserver||!entry.isIntersecting||!entry.target.isConnected)continue;
           const i = Number(entry.target.dataset.rowIndex);
           drawType(entry.target, rows[i], prefs.titleFont, i);
+          delete entry.target.dataset.rowIndex;
           obs.unobserve(entry.target);
         }
       },
@@ -319,9 +336,17 @@ function render() {
     );
   } else coverObserver = null;
   cards.className = prefs.view;
-  cards.replaceChildren();
-  for (let [ix, x] of rows.entries()) {
-    let c = document.createElement('article');
+  stopCards=renderPages(cards,rows,(x,ix)=>{
+    const old=reuse.get(x.id);
+    if(old){
+      const pending=old.querySelector('canvas[data-row-index]');
+      if(pending){
+        pending.dataset.rowIndex=ix;
+        coverObserver.observe(pending);
+      }
+      return old;
+    }
+    const c = document.createElement('article');
     c.className = 'card';
     c.tabIndex = 0;
     c.setAttribute('aria-label', x.title + '，查看记录');
@@ -336,9 +361,10 @@ function render() {
       ${!x.demo?`<button class="icon quickEdit" title="编辑模组" aria-label="编辑 ${esc(x.title)}">${icon('pen')}</button>`:''}</div>
       <div class="byline">${creatorLine(x)}<small>${esc([x.system,x.players].filter(Boolean).join(' · '))}</small></div>
       <div class="pills">${x.groups.filter(folder).map(k=>`<button data-group="${k}" style="--tint:${folder(k).color}">${esc(groupName(k))}</button>`).join('')}${pills.map(t=>`<button data-label="${esc(t)}"># ${esc(t)}</button>`).join('')}</div>
-      <p class="summary">${esc(x.review||x.story||x.buyNote||'')}</p>
+      <p class="summary">${esc((x.review||x.story||x.buyNote||'').slice(0,320))}</p>
       <div class="cardEnd">${stars(x.rating)||`<span>${esc(x.booth?'BOOTH #'+x.booth:'暂无评分')}</span>`}<span>${esc(stamp)}</span></div></div>`;
-    if (!x.image) {
+    if(x.image)c.querySelector('img.cover').src=x.image;
+    else {
       const canvas = c.querySelector('canvas');
       if (coverObserver) {
         canvas.dataset.rowIndex = ix;
@@ -360,8 +386,12 @@ function render() {
       e.stopPropagation();
       saveOne({ ...x, fav: !x.fav }).catch(fail);
     };
-    cards.append(c);
-  }
+    const chosen=selected.has(x.id);
+    c.classList.toggle('chosenCard',chosen);
+    c.querySelector('.pick').setAttribute('aria-pressed',String(chosen));
+    return c;
+  },pageSize,null,restore);
+  reuse.clear();
 
   refreshSelection(rows);
   if(!rows.length){
@@ -376,7 +406,7 @@ id('home').onclick = () => {
   reset();
   window.scrollTo(0, 0);
 };
-id('search').oninput = render;
+const cancelSearch=bindSearch(id('search'),()=>render(true));
 id('sort').onchange = render;
 for (let v of ['grid', 'list'])
   id(v).onclick = () => {

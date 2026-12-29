@@ -334,34 +334,69 @@ function readShopPage(slug,source){
 function shopDialog(url = '', dest = 'want', pickup=null) {
   modal(
     '按店铺导入',
-    '<div class="stack">' +
-      '<span class="sub" id="readerProgress" role="status" hidden></span>' +
+    '<div id="shopPane" class="stack">' +
       '<div class="row shopUrl">' +
-      input(
-        'shopURL',
-        parseShop(url) ? url : '',
-        'https://店铺名.booth.pm/',
-        'aria-label="BOOTH 店铺网址" autocomplete="off"',
-      ) +
-      '<button id="readShop">读取店铺</button><button id="stopShop" hidden>停止读取</button></div><p class="sub" id="shopMsg" role="status">'+
-      '自动翻页，预选可能的模组，跳过已有商品。</p>'+
+      input('shopURL',parseShop(url)?url:'','https://店铺名.booth.pm/',
+        'aria-label="BOOTH 店铺网址" autocomplete="off" autocapitalize="off" inputmode="url" enterkeyhint="go"') +
+      '<button id="readShop">读取店铺</button><button id="stopShop" hidden>停止读取</button></div>'+
+      '<div id="shopSource" class="stack">'+
+      '<span class="sub" id="readerProgress" role="status" hidden></span>'+
+      '<p class="sub" id="shopMsg" role="status">自动翻页，预选可能的模组，跳过已有商品。</p>'+
       '<details id="manualShop"><summary>从店铺页面导入</summary>'+
       '<div class="stack"><p class="sub"><a class="linkout" target="_blank" rel="noopener noreferrer" id="visitShop" hidden>打开店铺 ↗</a> 等商品显示后全选网页并复制，粘贴到下面。也可以选择保存的店铺网页，支持分多页追加。</p>'+
       '<textarea id="shopClipboard" rows="2" aria-label="粘贴店铺页面" placeholder="在这里粘贴复制的店铺页面内容"></textarea>'+
       '<input id="shopFiles" type="file" accept=".html,.htm,.mht,.mhtml" multiple aria-label="选择保存的店铺网页">'+
       '<small class="sub">本机提取商品清单。复制时若丢失链接，请改用网页文件或<a href="./bookmark.html" class="linkout" target="_blank" rel="noopener noreferrer">带回手记书签 ↗</a>。</small></div></details>'+
-      '<div id="catalog" hidden class="stack"><div class="between"><b id="storeName"></b><div class="row"><button class="link" id="likely">仅选模组</button><button class="link" id="every">全选</button><button class="link" id="none">清空</button></div></div>' +
-      '<div class="between bulkDest"><span>统一设置已勾选项</span><select id="shopDest" aria-label="统一设置已勾选项">' +
-      opts(folderOptions(),dest) +
-      '</select></div>' +
-      '<div class="checklist" id="products"></div>' +
-      translationField()+check('enrich','逐个补全简介和封面（较慢，每次最多 120 个）',false)+
-      '<p class="sub">保存名称、作者、价格和编号。之后可在编辑页补全资料。</p>' +
-      '<div class="between"><span class="sub" id="picked"></span><button class="primary" id="bringShop">加入所选</button></div></div></div>',
+      '</div><div id="catalog" hidden>'+
+      '<div class="shopTools"><label class="shopSearch">'+icon('search')+
+      '<input id="shopQuery" type="search" enterkeyhint="search" autocomplete="off" placeholder="搜索店内标题、编号或链接" aria-label="搜索店内商品"></label>'+
+      '<button id="shopBulk" aria-controls="bulkTools" aria-expanded="false">批量'+icon('chevron')+'</button></div>'+
+      '<div id="bulkTools" class="shopPanel" hidden>'+
+      '<div class="shopActions"><button id="likely">仅选模组</button><button id="every">全选</button><button id="none">清空</button></div>'+
+      '<div class="between bulkDest"><span id="bulkLabel">统一设置已勾选项</span><select id="shopDest" aria-labelledby="bulkLabel">'+
+      opts(folderOptions(),dest)+'</select></div>'+
+      '<p id="shopSummary" class="sub"></p>'+
+      '<button class="link" id="onlyResults" hidden>只选当前结果，取消其他勾选</button></div>'+
+      '<div class="checklist" id="products" aria-label="店内商品"></div>'+
+      '<div id="shopExtras" class="shopPanel" hidden>'+
+      translationField()+check('enrich','补全简介和封面（较慢，最多 120 件）',false)+
+      '<p class="sub">默认保存名称、作者、价格和编号，可稍后补全。</p></div>'+
+      '<div class="shopEnd"><div id="picked" aria-live="polite"></div>'+
+      '<button id="extraToggle" class="link" aria-expanded="false" aria-controls="shopExtras">'+icon('settings')+'<span>导入选项</span></button>'+
+      '<button class="primary" id="bringShop">加入所选</button></div></div></div>',
   );
   const c = new AbortController(),
     signal = c.signal;
-  popupCleanup = () => c.abort();
+  box.classList.add('shopDialog');
+  const heading=box.querySelector('h2');
+  heading.innerHTML='<span id="storeName">按店铺导入</span><small id="shopCount"></small>';
+  const sourceToggle=document.createElement('button');
+  sourceToggle.className='link shopSourceToggle';
+  sourceToggle.textContent='更多导入';
+  sourceToggle.hidden=true;
+  sourceToggle.setAttribute('aria-controls','shopSource');
+  id('close').before(sourceToggle);
+  const query=id('shopQuery'),source=id('shopSource'),bulk=id('bulkTools'),extras=id('shopExtras');
+  const bulkButton=id('shopBulk'),optionsButton=id('extraToggle');
+  let stopList,visible=[],currentQuery='';
+  const cancelQuery=bindSearch(query,()=>filterShop(),90);
+  popupCleanup=()=>{
+    c.abort();
+    cancelQuery();
+    stopList?.();
+    sourceToggle.remove();
+    box.classList.remove('shopDialog','shopReady','shopWorking');
+    box.style.removeProperty('--shopHeight');
+    box.style.removeProperty('--shopTop');
+  };
+  function fitSheet(){
+    if(!window.visualViewport)return;
+    box.style.setProperty('--shopHeight',Math.round(visualViewport.height)+'px');
+    box.style.setProperty('--shopTop',Math.round(visualViewport.offsetTop)+'px');
+  }
+  window.visualViewport?.addEventListener('resize',fitSheet,{signal});
+  window.visualViewport?.addEventListener('scroll',fitSheet,{signal});
+  fitSheet();
   const msg = id('shopMsg'),
     button = id('readShop'),
     urlField = id('shopURL'),
@@ -370,8 +405,30 @@ function shopDialog(url = '', dest = 'want', pickup=null) {
     catalog = id('catalog'),
     destField = id('shopDest'),
     enrich = id('enrich');
-  bindTranslation(signal,mode=>{ if(mode)enrich.checked=true });
-  enrich.onchange=()=>{ if(!enrich.checked)id('autoStory').checked=false };
+  const manual=id('manualShop'),visit=id('visitShop'),clip=id('shopClipboard');
+  function showPanel(open){
+    for(const [btn,panel] of [[sourceToggle,source],[bulkButton,bulk],[optionsButton,extras]]){
+      panel.hidden=open!==panel;
+      btn.setAttribute('aria-expanded',String(!panel.hidden));
+    }
+    sourceToggle.textContent=source.hidden?'更多导入':'收起';
+    if(open===source&&items.length)manual.open=true;
+  }
+  sourceToggle.onclick=()=>showPanel(source.hidden?source:null);
+  bulkButton.onclick=()=>{
+    filterShop();
+    showPanel(bulk.hidden?bulk:null);
+    count();
+  };
+  optionsButton.onclick=()=>showPanel(extras.hidden?extras:null);
+  query.onfocus=()=>showPanel(null);
+  urlField.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();urlField.blur();button.click()}};
+  function updateOptions(){
+    optionsButton.querySelector('span').textContent=id('autoStory').checked?'翻译并补全':enrich.checked?'补全已开':'导入选项';
+    optionsButton.classList.toggle('hasExtras',enrich.checked);
+  }
+  bindTranslation(signal,mode=>{if(mode)enrich.checked=true;updateOptions()});
+  enrich.onchange=()=>{if(!enrich.checked)id('autoStory').checked=false;updateOptions()};
   let items = [],
     seen,
     slug = '',
@@ -380,29 +437,31 @@ function shopDialog(url = '', dest = 'want', pickup=null) {
     duplicates = 0,
     working = false;
   const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  function count() {
-    const checked = items.filter((i) => i.box.checked),
-      n = checked.length;
-    const summary = folderOptions().map(([k])=>k)
-      .map((k) => {
-        const qty = checked.filter((i) => i.target.value === k).length;
-        return qty ? (k?groupName(k):'未分组') + ' ' + qty : '';
-      })
-      .filter(Boolean);
-    id('picked').textContent =
-      '已选 ' + n + ' / ' + items.length + (n ? ' · ' + summary.join(' · ') : '');
-    bring.disabled = working || !n;
+  function count(){
+    let total=0,inView=0;
+    const qty=new Map();
+    for(const i of items)if(i.checked)total++;
+    for(const i of visible)if(i.checked){
+      inView++;
+      qty.set(i.folder,(qty.get(i.folder)||0)+1);
+    }
+    const outside=total-inView;
+    id('picked').innerHTML='已选 '+total+' 件'+(outside?'<small>含其他 '+outside+' 件</small>':'');
+    if(!bulk.hidden)id('shopSummary').textContent=Array.from(qty,([k,n])=>(k?groupName(k):'未分组')+' '+n).join(' · ');
+    bring.disabled=working||!total;
+    return outside;
   }
-  function lock(on) {
-    working = on;
-    urlField.disabled = button.disabled = id('shopClipboard').disabled = id('shopFiles').disabled = on;
-    catalog.querySelectorAll('input,button,select').forEach((b) => (b.disabled = on));
+  function lock(on){
+    working=on;
+    box.classList.toggle('shopWorking',on);
+    if(on){cancelQuery();showPanel(source);source.scrollTop=0}
+    sourceToggle.disabled=urlField.disabled=button.disabled=clip.disabled=id('shopFiles').disabled=on;
+    catalog.querySelectorAll('input,button,select').forEach(b=>b.disabled=on);
     count();
   }
   const stopShop=id('stopShop');
   let reading=null;
   stopShop.onclick=()=>reading?.abort();
-  const manual=id('manualShop'),visit=id('visitShop'),clip=id('shopClipboard');
   function showShopLink(){
     const shop=parseShop(urlField.value);
     visit.hidden=!shop;
@@ -410,83 +469,149 @@ function shopDialog(url = '', dest = 'want', pickup=null) {
     else visit.removeAttribute('href');
   }
   showShopLink();
-  urlField.oninput = () => {
-    slug = '';
-    showShopLink();
-    next = 1;
-    catalog.hidden = true;
-    button.textContent = '读取店铺';
-    msg.textContent = parseShop(urlField.value)?'':'请输入作者的 BOOTH 店铺网址。';
-  };
-  for (const k of ['likely', 'every', 'none'])
-    id(k).onclick = () => {
-      for(const i of items){
-        const pick=k==='every'||(k==='likely'&&likelyScenario(i.p));
-        if(pick&&!i.box.checked)i.target.value=destField.value;
-        i.box.checked=pick;
-      }
-      count();
-    };
-  destField.onchange = () => {
-    for (const i of items) if (i.box.checked) i.target.value = destField.value;
-    count();
-
-  };
-  function append(p) {
-    const row = document.createElement('div');
-    row.className = 'check productRow';
-    const label = document.createElement('label');
-    label.className = 'check';
-    const box = document.createElement('input');
-    box.type = 'checkbox';
-    box.checked = likelyScenario(p);
-    box.disabled = working;
-    box.onchange = ()=>{if(box.checked)target.value=destField.value;count()};
-    const info = document.createElement('span');
-    info.innerHTML =
-      esc(p.title) +
-      '<small>' +
-      esc([p.category, '#' + p.id, p.price].filter(Boolean).join(' · ')) +
-      '</small>';
-    label.append(box, info);
-    const target = document.createElement('select');
-    target.setAttribute('aria-label', p.title + ' 加入位置');
-    target.innerHTML = opts(folderOptions(),destField.value);
-    target.onchange = () => {
-      box.checked = true;
-      count();
-    };
-    row.append(label, target);
-    list.append(row);
-    items.push({ p, box, target });
-  }
-  function beginShop(v){
+  function clearShop(){
+    cancelQuery();
+    stopList?.();
     items=[];
+    visible=[];
+    query.value=currentQuery='';
+    list.replaceChildren();
+    catalog.hidden=sourceToggle.hidden=true;
+    box.classList.remove('shopReady');
+    id('storeName').textContent='按店铺导入';
+    id('shopCount').textContent='';
+    showPanel(source);
+  }
+  urlField.oninput=()=>{
+    slug='';
+    next=1;
+    clearShop();
+    showShopLink();
+    button.textContent='读取店铺';
+    msg.textContent=parseShop(urlField.value)?'':'请输入作者的 BOOTH 店铺网址。';
+  };
+  function productRow(item){
+    const {p}=item;
+    const row=document.createElement('div');
+    row.className='check productRow';
+    const label=document.createElement('label');
+    label.className='check';
+    const tick=document.createElement('input');
+    tick.type='checkbox';
+    tick.checked=item.checked;
+    const info=document.createElement('span');
+    info.innerHTML=esc(p.title)+'<small>'+esc([p.category,'#'+p.id,p.price].filter(Boolean).join(' · '))+'</small>';
+    label.append(tick,info);
+    const target=destField.cloneNode(true);
+    target.removeAttribute('id');
+    target.removeAttribute('aria-labelledby');
+    target.setAttribute('aria-label',p.title+' 加入位置');
+    target.value=item.folder;
+    target.disabled=tick.disabled=working;
+    tick.onchange=()=>{
+      item.checked=tick.checked;
+      if(item.checked)target.value=item.folder=destField.value;
+      count();
+    };
+    target.onchange=()=>{
+      item.folder=target.value;
+      tick.checked=item.checked=true;
+      count();
+    };
+    row.append(label,target);
+    return row;
+  }
+  function drawList(){
+    stopList?.();
+    stopList=renderPages(list,visible,productRow,32,list);
+    if(!visible.length){
+      const empty=document.createElement('div');
+      empty.className='emptyShop';
+      empty.textContent='没有匹配的商品';
+      const clear=document.createElement('button');
+      clear.className='link';
+      clear.textContent='清除搜索';
+      clear.onclick=()=>{query.value='';filterShop()};
+      empty.append(clear);
+      list.append(empty);
+    }
+    list.scrollTop=0;
+    count();
+  }
+  function filterShop(force=false){
+    cancelQuery();
+    if(!force&&query.value===currentQuery)return;
+    currentQuery=query.value;
+    const terms=searchTerms(currentQuery);
+    visible=terms.length?items.filter(i=>matchesTerms(terms,i.text,i.p.id)):items;
+    id('shopCount').textContent=(terms.length?visible.length+' / ':'')+items.length+' 件';
+    id('every').textContent=terms.length?'全选结果':'全选';
+    id('none').textContent=terms.length?'清空结果':'清空';
+    id('bulkLabel').textContent=terms.length?'设置结果中已选项':'统一设置已勾选项';
+    id('onlyResults').hidden=!visible.length||visible.length===items.length;
+    drawList();
+  }
+  function updateRows(){
+    const rows=list.querySelectorAll('.productRow');
+    rows.forEach((row,index)=>{
+      row.querySelector('input').checked=visible[index].checked;
+      row.querySelector('select').value=visible[index].folder;
+    });
+    count();
+  }
+  for(const k of ['likely','every','none','onlyResults']){
+    id(k).onclick=()=>{
+      if(k==='onlyResults'){
+        const matches=new Set(visible);
+        for(const i of items)if(!matches.has(i))i.checked=false;
+      }
+      for(const i of visible){
+        const pick=k==='every'||k==='onlyResults'||(k==='likely'&&i.likely);
+        if(pick&&!i.checked)i.folder=destField.value;
+        i.checked=pick;
+      }
+      updateRows();
+    };
+  }
+  destField.onchange=()=>{
+    for(const i of visible)if(i.checked)i.folder=destField.value;
+    updateRows();
+  };
+  function beginShop(v){
+    clearShop();
     next=1;
     skipped=duplicates=0;
     slug=v;
-    list.replaceChildren();
-    catalog.hidden=true;
     seen=new Set(libraryRows().map(r=>String(r.booth)));
   }
   function includeShop(data){
     for(const p of data.list){
       if(!/^[1-9]\d{0,9}$/.test(p.id)||p.shopId!==slug||typeof p.title!=='string')continue;
-      if(seen.has(p.id)){duplicates++;continue}
-      seen.add(p.id);
-      append(p);
+      const key=String(p.id);
+      if(seen.has(key)){duplicates++;continue}
+      seen.add(key);
+      const likely=likelyScenario(p);
+      const text=searchText([p.title,p.category,'#'+key,p.price,detectSPLL(p.title)].join(' '));
+      items.push({p:{...p,id:key},text,likely,checked:likely,folder:destField.value});
     }
     skipped+=Number(data.excluded)||0;
-    if(items.length){
-      id('storeName').textContent=items[0].p.shop;
-      catalog.hidden=false;
+    if(!items.length)return;
+    id('storeName').textContent=items[0].p.shop||slug;
+    if(catalog.hidden){
+      box.classList.add('shopReady');
+      catalog.hidden=sourceToggle.hidden=false;
+      body.scrollTop=0;
     }
-    count();
+    if(!working||!list.childElementCount){
+      filterShop(true);
+      if(!working)showPanel(null);
+    }
   }
   if(pickup){
     beginShop(parseShop(url));
     includeShop(pickup);
     id('autoStory').checked=enrich.checked=false;
+    updateOptions();
     msg.textContent='书签带回 '+(pickup.pages||1)+' 页，'+items.length+' 件可选，跳过 '+duplicates+' 个重复编号。'+(pickup.complete?'':'可用脚本从首页补读全店，已有编号会跳过。');
     if(!pickup.complete)button.textContent='补读全店';
   }
@@ -499,6 +624,7 @@ function shopDialog(url = '', dest = 'want', pickup=null) {
     const before=items.length;
     includeShop(data);
     id('autoStory').checked=enrich.checked=false;
+    updateOptions();
     showShopLink();
     count();
     msg.textContent='本页新增 '+(items.length-before)+' 件，共 '+items.length+' 件可选，跳过 '+duplicates+' 个重复编号。请核对后加入。';
@@ -528,11 +654,21 @@ function shopDialog(url = '', dest = 'want', pickup=null) {
         }catch(error){errors.push(error.message)}
       }
       if(errors.length)msg.textContent=(items.length?items.length+' 件可选。':'')+errors.length+' 个文件未导入。'+errors[0];
-    }finally{el.value='';if(!signal.aborted)lock(false)}
+    }finally{
+      el.value='';
+      if(!signal.aborted){
+        lock(false);
+        if(items.length){filterShop(true);showPanel(errors.length?source:null)}
+      }
+    }
   };
   addScriptHelp(id('shopMsg'));
   button.onclick = async () => {
-    if(!installed()||document.documentElement.dataset.boothShop!=='1')return msg.textContent=readerTip();
+    if(!installed()||document.documentElement.dataset.boothShop!=='1'){
+      showPanel(source);
+      msg.textContent=readerTip();
+      return;
+    }
     const v = parseShop(urlField.value);
     if (!v) {
       msg.textContent = '请复制作者的店铺首页网址，例如 https://example.booth.pm/ 。';
@@ -542,6 +678,7 @@ function shopDialog(url = '', dest = 'want', pickup=null) {
     lock(true);
     manual.open=false;
     const current=new AbortController();
+    let failed=false;
     const cancel=()=>current.abort();
     signal.addEventListener('abort',cancel,{once:true});
     reading=current;
@@ -574,6 +711,7 @@ function shopDialog(url = '', dest = 'want', pickup=null) {
       }
     } catch (e) {
       if(!signal.aborted){
+        failed=true;
         showShopLink();
         manual.open=!current.signal.aborted;
         msg.textContent=(current.signal.aborted?'已停止读取。':'第 '+next+' 页 · '+e.message)+(items.length?' 已读取的商品仍可导入。':'');
@@ -586,12 +724,17 @@ function shopDialog(url = '', dest = 'want', pickup=null) {
       if (!signal.aborted) {
         button.textContent = next ? (next===1?'重试':'继续读取') : '重新读取';
         lock(false);
+        if(items.length){filterShop(true);showPanel(failed?source:null)}
       }
     }
   };
   bring.onclick = async () => {
-    const selection = items.filter((i) => i.box.checked);
-    if (!selection.length || working) return;
+    if(working)return;
+    filterShop();
+    const selection=items.filter(i=>i.checked);
+    if(!selection.length)return;
+    const outside=count();
+    if(outside&&!confirm('已选 '+selection.length+' 件，其中 '+outside+' 件不在当前搜索结果中。要一起加入吗？'))return;
     const mode=importEngine();
     const issue=missingEngine(mode);
     if(issue)return toast(issue);
@@ -606,7 +749,7 @@ function shopDialog(url = '', dest = 'want', pickup=null) {
     let incomplete = 0, untranslated=0;
     lock(true);
     try {
-      for (const { p, target } of selection) {
+      for (const {p,folder:target} of selection) {
         if (signal.aborted) return;
         let draft = draftOf(readProduct(p), drafts.length);
         if (full) {
@@ -628,7 +771,7 @@ function shopDialog(url = '', dest = 'want', pickup=null) {
         if (mode && !(await translateDraft(draft,mode,signal,m=>{
           if(!signal.aborted)msg.textContent=(drafts.length+1)+' / '+selection.length+' · '+m;
         }))) untranslated++;
-        drafts.push(normalize({ ...draft, groups: idsFor(target.value), shopId: slug }));
+        drafts.push(normalize({ ...draft, groups: idsFor(target), shopId: slug }));
       }
       if (signal.aborted) return;
       await save([...drafts, ...local]);

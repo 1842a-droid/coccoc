@@ -52,8 +52,7 @@ function folderOptions(empty='未分组') {
 function destinationField(key,v){
   return field('文件夹','<select id="'+key+'">'+opts(folderOptions(),v)+'</select>');
 }
-function visibleSource(){
-  const items=scope();
+function visibleSource(items=scope()){
   if(filter==='fav') return items.filter(x=>x.fav);
   if(filter==='none') return items.filter(x=>!x.groups.length);
   if(!currentFolder()) return items;
@@ -66,16 +65,90 @@ function matchesAuthor(x){
   if(byAuthor==='!') return !x.creator;
   return x.creator===byAuthor.slice(1);
 }
-function shown() {
-  const terms=id('search').value.normalize('NFKC').trim().toLowerCase().split(/\s+/);
-  return sorted(visibleSource().filter(x=>{
-    if(!matchesAuthor(x) || (byTag&&!tagsOf(x.tags).includes(byTag))) return false;
-    if(!terms[0]) return true;
-    const hay=[x.title,x.original,x.creator,x.shop,x.author,x.story,x.sourceStory,x.review,x.buyNote,
+// Normalize once per record, including long descriptions. Editing replaces the
+// record object, and folder edits replace the folder tree.
+const searchIndex=new WeakMap();
+function searchText(value){
+  return value.normalize('NFKC').toLowerCase();
+}
+function searchTerms(value){
+  const query=searchText(value).trim();
+  return query?query.split(/\s+/).map(text=>({text,no:parseNo(text)})):[];
+}
+function matchesTerms(terms,hay,booth){
+  return terms.every(({text,no})=>hay.includes(text)||(no&&booth===no));
+}
+function recordText(x){
+  let entry=searchIndex.get(x);
+  if(!entry||entry.tree!==folders){
+    const text=searchText([x.title,x.original,x.creator,x.shop,x.author,x.story,x.sourceStory,x.review,x.buyNote,
       x.tags,x.players,x.system,x.date,x.price,x.booth&&'BOOTH #'+x.booth,x.spll&&'SPLL:'+x.spll,
-      ...x.groups.map(groupName)].join(' ').normalize('NFKC').toLowerCase();
-    return terms.every(s=>hay.includes(s)|| (parseNo(s)&&x.booth===parseNo(s)));
+      ...x.groups.map(groupName)].join(' '));
+    entry={tree:folders,text};
+    searchIndex.set(x,entry);
+  }
+  return entry.text;
+}
+function shown(items=scope()){
+  const terms=searchTerms(id('search').value);
+  return sorted(visibleSource(items).filter(x=>{
+    if(!matchesAuthor(x)||(byTag&&!tagsOf(x.tags).includes(byTag)))return false;
+    return !terms.length||matchesTerms(terms,recordText(x),x.booth);
   }));
+}
+// Wait for the IME to commit. Enter and clearing the field apply immediately.
+function bindSearch(input,apply,delay=130){
+  let timer,composing=false;
+  function run(){
+    clearTimeout(timer);
+    if(input.isConnected)apply();
+  }
+  function queue(e){
+    clearTimeout(timer);
+    if(composing||e.isComposing)return;
+    if(!input.value)run();
+    else timer=setTimeout(run,delay);
+  }
+  input.oncompositionstart=()=>{composing=true;clearTimeout(timer)};
+  input.oncompositionend=e=>{composing=false;queue(e)};
+  input.oninput=queue;
+  input.onkeydown=e=>{
+    if(e.key==='Enter'&&!composing&&!e.isComposing&&e.keyCode!==229){
+      e.preventDefault();
+      run();
+      input.blur();
+    }
+  };
+  return ()=>clearTimeout(timer);
+}
+// Bound the initial DOM work without paging the underlying selection or export.
+function renderPages(container,rows,makeRow,size,root=null,restore=0){
+  let offset=0,observer;
+  const more=document.createElement('button');
+  more.type='button';
+  more.className='loadRows link';
+  more.textContent='显示更多';
+  function append(){
+    observer?.disconnect();
+    const fragment=document.createDocumentFragment();
+    const until=Math.min(rows.length,Math.max(offset+size,restore));
+    for(;offset<until;offset++)fragment.append(makeRow(rows[offset],offset));
+    more.remove();
+    container.append(fragment);
+    if(offset<rows.length){
+      container.append(more);
+      observer?.observe(more);
+    }
+  }
+  if(typeof IntersectionObserver!=='undefined'&&rows.length>size){
+    observer=new IntersectionObserver(entries=>{
+      if(more.isConnected&&entries.some(e=>e.isIntersecting))append();
+    },{root,rootMargin:'500px 0px'});
+  }
+  container.replaceChildren();
+  more.onclick=append;
+  append();
+  return ()=>observer?.disconnect();
 }
 function changeView(key='all') {
   filter=folder(key)||['fav','none'].includes(key)?key:'all';
@@ -105,8 +178,8 @@ function initLibrary() {
     if(e.key==='Escape'){setDrawer(false);if(selecting) resetSelection()}
   });
 }
-function renderRail(rows) {
-  const all=scope(), free=all.filter(x=>!x.groups.length).length;
+function renderRail(rows,all=scope()) {
+  const free=all.filter(x=>!x.groups.length).length;
   const path=(key,title,n,glyph)=>`<button class="railItem ${filter===key?'active':''}" data-view="${key}">${icon(glyph)}${title}<small>${n}</small></button>`;
   id('shortcuts').innerHTML=path('all','全部模组',all.length,'library')+
     path('fav','我的收藏',all.filter(x=>x.fav).length,'heart')+
