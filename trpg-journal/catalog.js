@@ -342,6 +342,7 @@ function shopDialog(url = '', dest = 'want', pickup=null) {
       '<div id="shopSource" class="stack">'+
       '<span class="sub" id="readerProgress" role="status" hidden></span>'+
       '<p class="sub" id="shopMsg" role="status">自动翻页，预选可能的模组，跳过已有商品。</p>'+
+      '<button type="button" id="shopSession" hidden>按 BOOTH 登录状态补读</button>'+
       '<details id="manualShop"><summary>从店铺页面导入</summary>'+
       '<div class="stack"><p class="sub"><a class="linkout" target="_blank" rel="noopener noreferrer" id="visitShop" hidden>打开店铺 ↗</a> 等商品显示后全选网页并复制，粘贴到下面。也可以选择保存的店铺网页，支持分多页追加。</p>'+
       '<textarea id="shopClipboard" rows="2" aria-label="粘贴店铺页面" placeholder="在这里粘贴复制的店铺页面内容"></textarea>'+
@@ -376,6 +377,7 @@ function shopDialog(url = '', dest = 'want', pickup=null) {
   sourceToggle.hidden=true;
   sourceToggle.setAttribute('aria-controls','shopSource');
   id('close').before(sourceToggle);
+  const sessionButton=id('shopSession');
   const query=id('shopQuery'),source=id('shopSource'),bulk=id('bulkTools'),extras=id('shopExtras');
   const bulkButton=id('shopBulk'),optionsButton=id('extraToggle');
   let stopList,visible=[],currentQuery='';
@@ -411,7 +413,7 @@ function shopDialog(url = '', dest = 'want', pickup=null) {
       panel.hidden=open!==panel;
       btn.setAttribute('aria-expanded',String(!panel.hidden));
     }
-    sourceToggle.textContent=source.hidden?'更多导入':'收起';
+    sourceToggle.textContent=source.hidden?(skipped?'未读 '+skipped+' 件':'更多导入'):'收起';
     if(open===source&&items.length)manual.open=true;
   }
   sourceToggle.onclick=()=>showPanel(source.hidden?source:null);
@@ -456,6 +458,7 @@ function shopDialog(url = '', dest = 'want', pickup=null) {
     box.classList.toggle('shopWorking',on);
     if(on){cancelQuery();showPanel(source);source.scrollTop=0}
     sourceToggle.disabled=urlField.disabled=button.disabled=clip.disabled=id('shopFiles').disabled=on;
+    sessionButton.hidden=on||!items.length||document.documentElement.dataset.boothShopRetry!=='1';
     catalog.querySelectorAll('input,button,select').forEach(b=>b.disabled=on);
     count();
   }
@@ -476,7 +479,7 @@ function shopDialog(url = '', dest = 'want', pickup=null) {
     visible=[];
     query.value=currentQuery='';
     list.replaceChildren();
-    catalog.hidden=sourceToggle.hidden=true;
+    catalog.hidden=sourceToggle.hidden=sessionButton.hidden=true;
     box.classList.remove('shopReady');
     id('storeName').textContent='按店铺导入';
     id('shopCount').textContent='';
@@ -600,6 +603,7 @@ function shopDialog(url = '', dest = 'want', pickup=null) {
     if(catalog.hidden){
       box.classList.add('shopReady');
       catalog.hidden=sourceToggle.hidden=false;
+      sessionButton.hidden=working||document.documentElement.dataset.boothShopRetry!=='1';
       body.scrollTop=0;
     }
     if(!working||!list.childElementCount){
@@ -663,7 +667,8 @@ function shopDialog(url = '', dest = 'want', pickup=null) {
     }
   };
   addScriptHelp(id('shopMsg'));
-  button.onclick = async () => {
+  button.onclick = sessionButton.onclick = async event => {
+    const session=event.currentTarget===sessionButton;
     if(!installed()||document.documentElement.dataset.boothShop!=='1'){
       showPanel(source);
       msg.textContent=readerTip();
@@ -674,7 +679,11 @@ function shopDialog(url = '', dest = 'want', pickup=null) {
       msg.textContent = '请复制作者的店铺首页网址，例如 https://example.booth.pm/ 。';
       return;
     }
-    if(slug!==v||!next)beginShop(v);
+    if(session&&slug===v&&seen){
+      // Keep the current selection and destinations, append only new IDs.
+      next=1;
+      skipped=duplicates=0;
+    }else if(slug!==v||!next)beginShop(v);
     lock(true);
     manual.open=false;
     const current=new AbortController();
@@ -702,9 +711,10 @@ function shopDialog(url = '', dest = 'want', pickup=null) {
           duplicates +
           ' 个重复编号、' +
           skipped +
-          ' 个受限商品。' +
+          ' 件未读商品。' +
+          (skipped?'如有 R18 商品，请用同一浏览器打开店铺，按提示完成年龄确认后重读。也可通过单个商品链接或编号导入。':'') +
           (!next && !items.length
-            ? '没有可加入的新商品。'
+            ? (skipped?'':'没有可加入的新商品。')
             : next
               ? '可继续读取后续页。'
               : '请核对预选结果。');

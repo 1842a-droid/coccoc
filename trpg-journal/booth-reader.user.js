@@ -1,11 +1,11 @@
 // ==UserScript==
 // @name         幕间手记 · BOOTH 读取
 // @namespace    https://1842a-droid.github.io/coccoc/
-// @version      1.5.1
+// @version      1.5.2
 // @updateURL    https://1842a-droid.github.io/coccoc/trpg-journal/booth-reader.user.js
 // @downloadURL  https://1842a-droid.github.io/coccoc/trpg-journal/booth-reader.user.js
 // @noframes
-// @description  在幕间手记中按需读取 BOOTH 商品资料与封面（含 R18 商品）。默认只附带年龄确认 Cookie，被拦截时才回退使用本浏览器的 BOOTH Cookie。
+// @description  在幕间手记中按需读取 BOOTH 商品资料与封面（含 R18 商品）。资料不全或手动补读时可使用本浏览器的 BOOTH 会话。
 // @match        https://1842a-droid.github.io/coccoc/trpg-journal/*
 // @connect      booth.pm
 // @connect      booth.pximg.net
@@ -38,13 +38,16 @@
   // A bookmark opens a fresh page without an editor click. Permit only one
   // anonymous first-image read for that draft, never a product or shop request.
   let firstDraft=true;
+  let shopRun=null;
   let coverAccess = null, shopAccess = false,
     until = 0,
     quota = 0,
     active = false;
   function allow(e) {
     if (!e.isTrusted || !e.target?.closest) return;
-    let b = e.target.closest('#getItem,#runBatch,#readShop,#bringShop,#pasteData,#localFile,[data-photo],#fbooth');
+    if(e.type==='click'&&e.target.closest('#stopShop,#close')){shopRun=null;return}
+    let b = e.target.closest('#getItem,#runBatch,#readShop,#shopSession,#bringShop,#pasteData,#localFile,[data-photo],#fbooth');
+    if(e.type==='keydown'&&e.key==='Enter'&&!e.isComposing&&e.target.id==='shopURL')b=document.getElementById('readShop');
     if(e.type==='click' && e.target.closest('#restoreCovers')){
       const ids=document.getElementById('restoreCovers').dataset.items||'';
       coverAccess=new Set(ids.split(',').filter(n=>/^[1-9]\d{0,9}$/.test(n)));
@@ -53,11 +56,13 @@
     }
     if (!b || !b.closest('dialog[open]') || (e.type === 'keydown' && e.key !== 'Enter')) return;
     coverAccess = null;
-    const large = ['runBatch', 'readShop', 'bringShop'].includes(b.id);
+    shopAccess = b.id === 'readShop'||b.id === 'shopSession';
+    const large = shopAccess||b.id==='runBatch'||b.id==='bringShop';
     until = Date.now() + (large ? 900000 : 65000);
-    quota = b.id === 'readShop' ? 80 : b.id === 'bringShop' ? 240 : b.id === 'runBatch' ? 40 : 2;
-    shopAccess = b.id === 'readShop';
+    quota = shopAccess ? 80 : b.id === 'bringShop' ? 240 : b.id === 'runBatch' ? 40 : 2;
+    shopRun=shopAccess?{remaining:80,session:b.id==='shopSession'}:null;
   }
+  document.addEventListener('close',e=>{if(e.target?.id==='box')shopRun=null},true);
   document.addEventListener('paste', allow, true);
   document.addEventListener('click', allow, true);
   document.addEventListener('keydown', allow, true);
@@ -128,7 +133,7 @@
           // R18 items need BOOTH's age-confirmation cookie. Normally only that
           // cookie is sent; account=true falls back to this browser's BOOTH cookies.
           anonymous: !account,
-          ...(pic ? {} : { cookie: 'adult=t', headers: { Cookie: 'adult=t' } }),
+          ...(pic || account ? {} : { cookie: 'adult=t', headers: { Cookie: 'adult=t' } }),
           redirect: 'error',
           timeout: wait,
           ...(pic ? { responseType } : {}),
@@ -296,56 +301,103 @@
       images: pics.map((p) => ({ thumb: valid(p.resized, n) ? p.resized : p.original })),
     };
   }
-  // Only public shop listing pages. Never fetch arbitrary URLs from the page.
-  async function shopPage(slug, page) {
-    const base = 'https://' + slug + '.booth.pm/';
-    const source = await load(base + (page === 1 ? '' : 'items?page=' + page), '店铺目录');
-    const template = document.createElement('template');
-    template.innerHTML = source;
-    const root = template.content,
-      list = [],
-      seen = new Set();
-    let excluded = 0;
-    const cards = root.querySelectorAll('[data-item]');
-    if (!cards.length) throw Error('未找到公开的商品列表，请检查店铺网址或访问权限。');
-    for (const card of cards) {
+  const shopHint='请用同一浏览器打开 BOOTH 店铺，按提示完成年龄确认，确认商品可见后重试。';
+  function shopRow(p,slug){
+    if(!p||p.is_placeholder||typeof p.name!=='string'||!p.name.trim()||
+       typeof p.shop?.url!=='string'||p.shop.url.replace(/\/?$/, '/')!=='https://'+slug+'.booth.pm/')return null;
+    return {
+      id:String(p.id),title:p.name.trim().slice(0,350),
+      shop:String(p.shop.name||slug).slice(0,160),
+      price:String(p.price??'').slice(0,80),variants:boothVariants(p),
+      category:String(p.category?.name?.ja||p.category?.name?.en||'').slice(0,80),shopId:slug
+    };
+  }
+  // Only follow BOOTH's own pagination. A placeholder may have no title or shop.
+  function parseDirectory(source,slug,page){
+    const base='https://'+slug+'.booth.pm/';
+    const template=document.createElement('template');
+    template.innerHTML=source;
+    const root=template.content,rows=new Map();
+    let unknown=0;
+    for(const card of root.querySelectorAll('[data-item]')){
       let p;
-      try {
-        p = JSON.parse(card.getAttribute('data-item'));
-      } catch {
+      try{p=JSON.parse(card.getAttribute('data-item'))}catch{continue}
+      if(!p||p.shop?.url&&String(p.shop.url).replace(/\/?$/, '/')!==base)continue;
+      const id=String(p.id);
+      if(!/^[1-9]\d{0,9}$/.test(id)){
+        if(p.is_placeholder)unknown++;
         continue;
       }
-      const id = String(p?.id);
-      if (
-        !/^[1-9]\d{0,9}$/.test(id) ||
-        !p.name ||
-        seen.has(id) ||
-        p.shop?.url?.replace(/\/?$/, '/') !== base
-      )
-        continue;
-      seen.add(id);
-      if (p.is_placeholder) {
-        excluded++;
-        continue;
-      }
-      list.push({
-        id,
-        title: String(p.name).slice(0, 350),
-        shop: String(p.shop.name || slug).slice(0, 160),
-        price: String(p.price ?? '').slice(0, 80),
-        variants: boothVariants(p),
-        category: String(p.category?.name?.ja || p.category?.name?.en || '').slice(0, 80),
-        shopId: slug,
-      });
+      const row=shopRow(p,slug);
+      if(row)rows.set(id,row);
+      else if(!rows.has(id)&&(p.is_placeholder||!p.name||!p.shop?.url))rows.set(id,null);
     }
-    if (!seen.size) throw Error('无法识别这页的商品，未导入。');
     const more=Array.from(root.querySelectorAll('a[rel~="next"],a[href*="page="],link[rel~="next"]')).some(a=>{
       try{
         const u=new URL(a.getAttribute('href'),base);
         return u.origin===new URL(base).origin&&/^\/(?:[a-z-]+\/)?(?:items\/?)?$/.test(u.pathname)&&Number(u.searchParams.get('page'))===page+1;
       }catch{return false}
     });
-    return { list, more, excluded };
+    return {rows,unknown,more};
+  }
+  async function shopPage(slug,page,progress,run){
+    const url='https://'+slug+'.booth.pm/'+(page===1?'':'items?page='+page);
+    function check(){
+      if(!run||run!==shopRun||!shopAccess||Date.now()>until)throw Error('店铺读取已停止，请重新点击读取。');
+    }
+    async function read(account){
+      check();
+      progress('店铺目录');
+      const html=await load(url,'店铺目录','blob',account);
+      check();
+      return parseDirectory(html,slug,page);
+    }
+    let first;
+    try{first=await read(run?.session===true)}
+    catch(e){
+      check();
+      if(run.session||/不存在|HTTP 429|超时/.test(e.message))throw e;
+    }
+    // Some script managers ignore cookie overrides on anonymous requests.
+    // Keep successful rows even if the browser-session retry is incomplete.
+    let result=first;
+    if(!run.session&&(!first||!first.rows.size||first.unknown||[...first.rows.values()].includes(null))){
+      try{
+        const retry=await read(true);
+        if(!first||!first.rows.size&&!first.unknown)result=retry;
+        else if(retry.rows.size||retry.unknown){
+          const before=first.rows.size;
+          for(const [id,row] of retry.rows)if(row||!first.rows.has(id))first.rows.set(id,row);
+          first.unknown=Math.max(0,first.unknown-(first.rows.size-before));
+          first.more=first.more||retry.more;
+        }
+      }catch(e){
+        check();
+        if(!first||!first.rows.size&&!first.unknown)throw Error(e.message+' '+shopHint);
+        if(/HTTP 429|超时/.test(e.message))run.remaining=0;
+      }
+    }
+    const {rows,unknown,more}=result;
+    if(!rows.size&&!unknown)throw Error('未识别到店铺商品。'+shopHint);
+    // Only listed numeric IDs. Never request images or full text during discovery.
+    for(const [id,row] of rows){
+      if(row||!run.remaining)continue;
+      check();
+      run.remaining--;
+      await new Promise(resolve=>setTimeout(resolve,650));
+      check();
+      progress('商品资料');
+      try{
+        const json=await load('https://booth.pm/ja/items/'+id+'.json','商品资料','blob',true);
+        const item=JSON.parse(json);
+        if(String(item?.id)===id)rows.set(id,shopRow(item,slug));
+      }catch(e){
+        if(/HTTP (?:403|429)|超时|请求失败/.test(e.message)){run.remaining=0;break}
+      }
+    }
+    check();
+    const list=[...rows.values()].filter(Boolean);
+    return {list,more,excluded:unknown+rows.size-list.length};
   }
   async function handle(data, send) {
     if (!data || typeof data !== 'object') return;
@@ -372,8 +424,7 @@
     if(!draft)quota--;
     try {
       if (shop) {
-        progress('店铺目录');
-        respond(await shopPage(shop[1], +shop[2]));
+        respond(await shopPage(shop[1],+shop[2],progress,shopRun));
       } else if (m[2] === undefined) respond(await item(m[1], progress));
       else {
         if(coverAccess&&!images.get(m[1])?.[0])await item(m[1],progress,true);
@@ -424,9 +475,10 @@
   root.dataset.boothCovers = '1';
   root.dataset.boothVariants = '1';
   root.dataset.boothShop = '1';
+  root.dataset.boothShopRetry = '1';
   root.dataset.boothAutoCover = '1';
   root.dataset.boothAdult = '1';
-  root.dataset.boothReaderVersion = '1.5.1';
+  root.dataset.boothReaderVersion = '1.5.2';
   root.dataset.boothReaderProtocol = '2';
   root.dataset.boothReader = '1';
 })();

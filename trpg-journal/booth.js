@@ -111,11 +111,12 @@ function readerTip(){
   return document.documentElement.dataset.boothReader==='no-api'?'脚本未获得跨站请求权限，请检查 Via 或油猴授权。':'链接获取需要 BOOTH 读取脚本。安装并启用后请刷新手记。';
 }
 function addScriptHelp(el,always=false){
-  if(!always&&installed()&&document.documentElement.dataset.boothCovers ==='1'&&document.documentElement.dataset.boothAutoCover==='1')return;
+  const needsShopUpdate=el.id==='shopMsg'&&document.documentElement.dataset.boothShopRetry!=='1';
+  if(!always&&!needsShopUpdate&&installed()&&document.documentElement.dataset.boothCovers ==='1'&&document.documentElement.dataset.boothAutoCover==='1')return;
   const link='https://1842a-droid.github.io/coccoc/trpg-journal/booth-reader.user.js';
   const info=document.createElement('div');
   info.className='sub scriptHelp';
-  info.innerHTML='<span>'+(installed()?'请更新读取脚本到 1.5.1（书签自动保存首图）。':readerTip())+'</span> <a class="linkout" href="'+link+'" target="_blank" rel="noopener">安装脚本 ↗</a> <button type="button" class="link">复制 Via 脚本链接</button>';
+  info.innerHTML='<span>'+(installed()?(needsShopUpdate?'请更新 BOOTH 读取脚本，旧版店铺目录可能漏掉 R18 商品。':'请更新 BOOTH 读取脚本。'):readerTip())+'</span> <a class="linkout" href="'+link+'" target="_blank" rel="noopener">安装脚本 ↗</a> <button type="button" class="link">复制 Via 脚本链接</button>';
   info.querySelector('button').onclick=async()=>{
     try{await navigator.clipboard.writeText(link);toast('已复制脚本网址')}
     catch{prompt('请复制脚本网址',link)}
@@ -748,7 +749,7 @@ function boothInput(x, paint, quick) {
         if (seq === current && area.isConnected){
           if(i===0)strip.querySelector('[data-photo="0"]').innerHTML=thumbHTML(p,0);
           photo.textContent = (p.direct&&document.documentElement.dataset.boothAutoCover!=='1'
-            ?'书签自动保存首图需更新 BOOTH 读取脚本至 1.5.1。':e.message || '封面读取失败。') + '可以重试、换图或手动上传。';
+            ?'请更新 BOOTH 读取脚本，以自动保存首图。':e.message || '封面读取失败。') + '可以重试、换图或手动上传。';
         }
       } finally {
         if (seq === current) {
