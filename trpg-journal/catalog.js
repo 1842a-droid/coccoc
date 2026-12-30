@@ -2,27 +2,67 @@
 let byAuthor = '',
   authorStars = [],
   authorNotes = {};
-// Private notes about an author, keyed by the author name. Never published.
+// Keep private notes separate from the display name used for exports.
 function validNotes(v){
-  const out={};
+  const out=Object.create(null);
   if(v&&typeof v==='object'&&!Array.isArray(v))
-    for(const [k,t] of Object.entries(v))
-      if(typeof k==='string'&&k.trim()&&typeof t==='string'&&t.trim())out[k.trim().slice(0,160)]=t.trim().slice(0,2000);
+    for(const [key,value] of Object.entries(v)){
+      const name=key.trim().slice(0,160);
+      const note=(typeof value==='string'?value:typeof value?.note==='string'?value.note:'').trim().slice(0,2000);
+      const alias=typeof value?.alias==='string'?value.alias.trim().slice(0,80):'';
+      if(name&&(note||alias))out[name]={alias,note};
+    }
   return out;
 }
-async function editAuthorNote(name){
+function displayCreator(name){
+  return name && authorNotes[name]?.alias || name || '';
+}
+function creatorChoice(name){
+  const shown=displayCreator(name);
+  return shown===name?name:shown+'（'+name+'）';
+}
+function editAuthorNote(name){
   if(!name)return false;
-  const text=prompt('作者备注 · '+name+'\n（保存在本机，随手动同步传输，留空则删除）',authorNotes[name]||'');
-  if(text===null)return false;
-  const next={...authorNotes};
-  if(text.trim())next[name]=text.trim().slice(0,2000);else delete next[name];
-  await write({authorNotes:next});
-  authorNotes=next;
-  toast(text.trim()?'已保存作者备注':'已删除作者备注');
-  return true;
+  const panel=document.createElement('dialog');
+  panel.className='authorEditor';
+  panel.setAttribute('aria-labelledby','noteTitle');
+  panel.innerHTML='<form class="stack"><h3 id="noteTitle">作者备注</h3>'+
+    '<p class="sub">原名　'+esc(name)+'</p>'+
+    field('显示名',input('authorAlias',authorNotes[name]?.alias,'留空显示原名','maxlength="80"'))+
+    '<p class="sub">显示名用于卡片、清单和导出图片。原名、店铺链接和收藏保持不变。</p>'+
+    field('私人备注','<textarea rows="4" id="privateMemo" maxlength="2000">'+esc(authorNotes[name]?.note)+'</textarea>')+
+    '<p class="sub">备注不会出现在图片和清单中。两项都会随备份和手动同步保存。</p>'+
+    '<div role="alert" class="sub"></div><div class="row"><button type="button">取消</button>'+
+    '<button class="primary" type="submit">保存</button></div></form>';
+  document.body.append(panel);
+  return new Promise(resolve=>{
+    const form=panel.querySelector('form'),cancel=form.querySelector('button'),submit=form.querySelector('.primary');
+    panel.onclose=()=>{panel.remove();resolve(panel.returnValue==='saved')};
+    cancel.onclick=()=>panel.close();
+    panel.oncancel=e=>{if(submit.disabled)e.preventDefault()};
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      if(submit.disabled)return;
+      const alias=id('authorAlias').value.trim(),note=id('privateMemo').value.trim();
+      const next=Object.assign(Object.create(null),authorNotes);
+      if(alias||note)next[name]={alias,note};
+      else delete next[name];
+      submit.disabled=cancel.disabled=true;
+      try{
+        await write({authorNotes:next});
+        authorNotes=next;
+        panel.close('saved');
+        render();
+      }catch(error){
+        submit.disabled=cancel.disabled=false;
+        panel.querySelector('[role=alert]').textContent=error.message||'保存失败，请重试';
+      }
+    };
+    panel.showModal();
+  });
 }
 function noteButton(name){
-  const has=!!authorNotes[name];
+  const has=!!(authorNotes[name]?.alias||authorNotes[name]?.note);
   return '<button type="button" class="link noteBtn" title="'+(has?'编辑':'添加')+'作者备注">'+(has?'备注 ✎':'+ 备注')+'</button>';
 }
 const isShelf = (value) => value === 'want' || value === 'bought';
@@ -101,7 +141,7 @@ async function toggleAuthor(name) {
   const on = authorStars.includes(name);
   await storeAuthors(on ? authorStars.filter((v) => v !== name) : [name, ...authorStars]);
   render();
-  toast(on ? '已取消收藏作者' : '已收藏作者 · ' + name);
+  toast(on ? '已取消收藏作者' : '已收藏作者 · ' + displayCreator(name));
 }
 function authorButton(name) {
   const on = authorStars.includes(name),
@@ -113,7 +153,7 @@ function authorButton(name) {
         '" aria-label="' +
         label +
         ' ' +
-        esc(name) +
+        esc(displayCreator(name)) +
         '" aria-pressed="' +
         on +
         '">' +
@@ -124,7 +164,7 @@ function creatorLine(x, full = false) {
   if (!x.creator) return '';
   return (
     '<div class="credit"><button type="button" class="link writer" title="查看该作者的模组">' +
-    esc(x.creator) +
+    esc(displayCreator(x.creator)) +
     '</button>' +
     authorButton(x.creator) +
     (full ? noteButton(x.creator) : '') +
@@ -134,7 +174,7 @@ function creatorLine(x, full = false) {
         '.booth.pm/">店铺 ↗</a>'
       : '') +
     '</div>' +
-    (full && authorNotes[x.creator] ? '<p class="sub authorNote">' + esc(authorNotes[x.creator]) + '</p>' : '')
+    (full && authorNotes[x.creator]?.note ? '<p class="sub authorNote">' + esc(authorNotes[x.creator].note) + '</p>' : '')
   );
 }
 function bindAuthor(root, x) {
@@ -146,7 +186,9 @@ function bindAuthor(root, x) {
         if (!(await editAuthorNote(x.creator))) return;
         note.outerHTML = noteButton(x.creator);
         const old = root.querySelector('.authorNote');
-        const text = authorNotes[x.creator];
+        root.querySelector('.writer').textContent=displayCreator(x.creator);
+        if(id('detailType'))drawType(id('detailType'),x,prefs.titleFont);
+        const text = authorNotes[x.creator]?.note;
         if (old && text) old.textContent = text;
         else if (old) old.remove();
         else if (text) root.querySelector('.credit')?.insertAdjacentHTML('afterend', '<p class="sub authorNote">' + esc(text) + '</p>');
@@ -199,20 +241,20 @@ function authorDialog() {
     list.replaceChildren();
     let tally = new Map();
     for (let x of visibleSource()) tally.set(x.creator, (tally.get(x.creator) || 0) + 1);
-    const authors = knownCreators().filter((v) => v.toLowerCase().includes(q));
+    const authors = knownCreators().filter(v=>creatorChoice(v).toLowerCase().includes(q));
     authors.sort((a, b) => Number(authorStars.includes(b)) - Number(authorStars.includes(a)));
     for (const v of authors) {
       const row = document.createElement('div');
       row.className = 'authorRow';
       row.innerHTML =
         '<button type="button" class="link chooseWriter"><span>' +
-        esc(v) +
+        esc(displayCreator(v)) +
         '</span><small>' +
         (tally.get(v) || 0) +
         '</small></button>' +
         noteButton(v) +
         authorButton(v) +
-        (authorNotes[v] ? '<p class="sub authorNote">' + esc(authorNotes[v]) + '</p>' : '');
+        (authorNotes[v]?.note ? '<p class="sub authorNote">' + esc(authorNotes[v].note) + '</p>' : '');
       row.querySelector('.chooseWriter').onclick = () => choose('=' + v);
       const shop = libraryRows().find((x) => x.creator === v && validShop(x.shopId))?.shopId;
       if (shop) {

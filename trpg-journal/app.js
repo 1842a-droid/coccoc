@@ -3,7 +3,7 @@ const $ = (sel) => document.querySelector(sel),
   id = (k) => document.getElementById(k),
   $$ = (sel) => Array.from(document.querySelectorAll(sel));
 const paths = {
-
+  filters:'M3 5h18M3 12h18M3 19h18M8 3v4m8 3v4m-6 3v4',
   menu:'M3 6h18M3 12h18M3 18h18',
   library:'M4 4h4v16H4zM11 4v16M14 5l4-1 4 15-4 1z',
   inbox:'M3 14l3-10h12l3 10v6H3ZM3 14h5l2 3h4l2-3h5',
@@ -126,7 +126,7 @@ const rawFields = [
   'id',
   'title',
   'system',
-  'players',
+  'players','hoCount',
   'hours',
   'date',
   'role',
@@ -155,7 +155,8 @@ function normalize(x,treeData=folders) {
   r.role = ['KP','PL','其他'].includes(r.role)?r.role:'';
   r.groups = membership(x,treeData);
   r.tags = tagsOf(r.tags).join(' · ');
-  r.spll = r.spll.replace(/^splle?\s*[:：#]?\s*/i,'') || detectSPLL(r.original+' '+r.title+' '+r.story);
+  r.spll = recordSPLL(r);
+  if (!/^\d{1,3}$/.test(r.hoCount)) r.hoCount = '';
   r.updated = Number.isFinite(x.updated)?x.updated:Number(x.added)||Date.parse(r.date)||0;
   r.creator = r.creator || r.shop;
   if (!validShop(r.shopId)) r.shopId = '';
@@ -397,7 +398,7 @@ function render(searchOnly=false) {
 
   refreshSelection(rows);
   if(!rows.length){
-    const searching=byAuthor||byTag||id('search').value;
+    const searching=filterTotal()||id('search').value;
     cards.innerHTML=`<div class="empty">${icon('inbox')}${searching?'没有匹配的模组':'这里还没有模组'}
        ${searching?'<button id="reset">清除筛选</button>':'<button id="first">新建模组</button>'}</div>`;
     if(id('first'))id('first').onclick=()=>edit();
@@ -519,7 +520,7 @@ function edit(src,quick=false,pickup=null) {
     a = (k, l, p) =>
       field(
         l,
-        '<textarea id="f' + k + '" rows="4" placeholder="' + p + '">' + esc(x[k]) + '</textarea>',
+        '<textarea id="f' + k + '" rows="' + (k==='story'?8:4) + '" placeholder="' + p + '">' + esc(x[k]) + '</textarea>',
       );
   modal(
 
@@ -573,10 +574,11 @@ function edit(src,quick=false,pickup=null) {
       f('date', '跑团日期', '', 'type="date"') +
       f('system', '规则', 'CoC 6版') +
       f('players', '人数', '2PL') +
+      f('hoCount', 'HO 数', '留空按人数推算', 'type="number" inputmode="numeric" min="0" max="999" step="1"') +
       f('hours', '实际时长（小时）', '4.5', 'inputmode="decimal"') +
       f('expected', '预计时长') +
-      f('loss', '撕卡率') +
       '</div>' +
+      f('loss', '撕卡率') +
       f('author', '手记署名', '选填') +
 
       '</div></details><details id="artDetails"><summary>封面</summary><div class="stack coverEditor">'+
@@ -1042,9 +1044,9 @@ async function boot() {
   render();
   id('notice').textContent = msg.join(' ');
   id('notice').hidden = !msg.length;
-  for (let b of $$('header button,aside button,.toolbar button')) b.disabled = false;
+  for (let b of $$('header button,aside button,.toolbar button,#libraryFilter')) b.disabled = false;
 }
-for (let b of $$('header button,aside button,.toolbar button')) b.disabled = true;
+for (let b of $$('header button,aside button,.toolbar button,#libraryFilter')) b.disabled = true;
 initCatalog();
 // Retire the previous optional endpoint without touching journal data.
 try { localStorage.removeItem('interlude:booth-relay') } catch {}

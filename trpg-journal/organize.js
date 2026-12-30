@@ -59,11 +59,131 @@ function visibleSource(items=scope()){
   const ids=new Set([filter,...tree(filter).map(f=>f.id)]);
   return items.filter(x=>x.groups.some(k=>ids.has(k)));
 }
-function matchesAuthor(x){
-  if(!byAuthor) return true;
-  if(byAuthor==='*') return authorStars.includes(x.creator);
-  if(byAuthor==='!') return !x.creator;
-  return x.creator===byAuthor.slice(1);
+// Extra filters are scoped to the current folder. Creator keys always use the original name.
+let facets={};
+const filterNumbers=new WeakMap();
+function hoRange(row){
+  if(/^\d{1,3}$/.test(row.hoCount))return [+row.hoCount,+row.hoCount];
+  const players=searchText(row.players||'');
+  const hints=searchText([players,row.tags,row.title,row.original].join(' '));
+  const ho=hints.match(/(?:^|[^0-9a-z])(\d{1,3})\s*ho(?![0-9a-z])|ho\s*[数數]\s*[:=]?\s*(\d{1,3})/);
+  if(ho){const n=+(ho[1]||ho[2]);return [n,n]}
+  const m=players.match(/(\d{1,3})(?:\s*(?:pl|人)?\s*[-~〜–—至]\s*(\d{1,3}))?/);
+  if(m)return [+m[1],+(m[2]||m[1])].sort((a,b)=>a-b);
+  if(/タイマン|ソロ|单人/.test(players))return [1,1];
+  const numbered=new Set(Array.from(hints.matchAll(/ho\s*([1-9]\d?)(?!\d)/g),m=>+m[1]));
+  if(numbered.size>1&&Math.max(...numbered)===numbered.size)return [numbered.size,numbered.size];
+  return null;
+}
+function hourRange(value){
+  const s=searchText(String(value??'')).replace(/\s/g,'');
+  const m=s.match(/(\d+(?:\.\d+)?)(時間|小时|时|hours?|hrs?|h|分(?:钟)?|min(?:utes?)?)?(半|(?:\d+)(?:分(?:钟)?|min))?(?:[-~〜–—至](\d+(?:\.\d+)?)(時間|小时|时|hours?|hrs?|h|分(?:钟)?|min(?:utes?)?)?(半|(?:\d+)(?:分(?:钟)?|min))?)?/);
+  if(!m||(!m[2]&&!m[5]&&/[天日回场週周]/.test(s)))return null;
+  const hours=(n,unit,extra)=>/^(分|min)/.test(unit||'')?n/60:
+    +n+(extra==='半'?0.5:extra?parseInt(extra,10)/60:0);
+  const lo=hours(m[1],m[2]||m[5],m[3]);
+  const hi=m[4]?hours(m[4],m[5]||m[2],m[6]):lo;
+  return [Math.min(lo,hi),Math.max(lo,hi)];
+}
+function numbersFor(row){
+  let result=filterNumbers.get(row);
+  if(!result){
+    result={ho:hoRange(row),hours:hourRange(row.hours)||hourRange(row.expected),
+      prices:versionPending(row)?row.variants.map(v=>[v.price,v.price]):[priceBounds(row.price)]};
+    filterNumbers.set(row,result);
+  }
+  return result;
+}
+function within(range,lo,hi){
+  return !!range&&(lo===undefined||range[1]>=lo)&&(hi===undefined||range[0]<=hi);
+}
+function matchesFacets(x,f){
+  if(f.system&&x.system!==f.system)return false;
+  if((f.ratingLow!==undefined&&x.rating<f.ratingLow)||(f.ratingHigh!==undefined&&x.rating>f.ratingHigh))return false;
+  if(f.ho){
+    const {ho}=numbersFor(x);
+    if(f.ho==='unknown'?!!ho:!within(ho,Number(f.ho),f.ho==='11'?undefined:Number(f.ho)))return false;
+  }
+  if((f.priceLow!==undefined||f.priceHigh!==undefined)&&
+    !numbersFor(x).prices.some(range=>within(range,f.priceLow,f.priceHigh)))return false;
+  if((f.timeLow!==undefined||f.timeHigh!==undefined)&&
+    !within(numbersFor(x).hours,f.timeLow,f.timeHigh))return false;
+  return true;
+}
+function filterTotal(){
+  return [byAuthor,byTag,facets.system,facets.ho].filter(Boolean).length+
+    ['price','rating','time'].filter(k=>facets[k+'Low']!==undefined||facets[k+'High']!==undefined).length;
+}
+function libraryFilterDialog(){
+  const source=visibleSource(),terms=searchTerms(id('search').value);
+  const select=(key,pairs,selected='')=>'<select id="filter_'+key+'">'+opts(pairs,selected)+'</select>';
+  const authors=knownCreators().map(v=>['='+v,creatorChoice(v)]);
+  const asPairs=items=>items.map(v=>[v,v]);
+  const choice=(key,title,options,value=facets[key])=>field(title,select(key,[['','不限'],...options],value));
+  const hoList=Array.from({length:11},(_,i)=>[String(i),i+' HO']);
+  const starList=Array.from({length:11},(_,i)=>[String(i/2),i?i/2+' 星':'未评分']);
+  function range(key,title){
+    const pair=['Low','High'].map((suffix,index)=>{
+      const name=key+suffix,label=index?'最高':'最低';
+      if(key==='rating')return select(name,[['',label+'不限'],...starList],facets[name]).replace('<select ','<select aria-label="'+label+'评分" ');
+      return input('filter_'+name,facets[name],label+'不限','aria-label="'+label+title+'" type="number" min="0" '+
+        (key==='price'?'inputmode="numeric" step="1"':'inputmode="decimal" step="any"'));
+    });
+    return '<fieldset><legend>'+title+'</legend><div>'+pair[0]+'<span>至</span>'+pair[1]+'</div></fieldset>';
+  }
+  modal('筛选模组','<form id="filterForm" class="stack"><div class="two">'+
+    choice('author','作者',[['*','收藏的作者'],['!','未填作者'],...authors],byAuthor)+
+    choice('ho','HO 数',[...hoList,['11','11 HO 及以上'],['unknown','未填写']])+
+    choice('tag','标签',asPairs(availableTags()),byTag)+
+    choice('system','规则',asPairs(unique(scope().map(x=>x.system))))+
+    '</div>'+range('price','价格（日元）')+range('rating','评分')+range('time','游玩时间（小时）')+
+    '<p class="sub">未填 HO 数时按标注或人数推算。时长优先用实际记录，没填就用预计时长。范围有重合即可匹配。</p>'+
+    '<div class="formEnd"><button type="button" id="clearFilters">清空条件</button>'+
+    '<button id="applyFilters" class="primary" type="submit"></button></div></form>');
+  const form=id('filterForm'),apply=id('applyFilters'),control=k=>id('filter_'+k);
+  function readFilters(){
+    const f={};
+    for(const key of ['ho','system'])if(control(key).value)f[key]=control(key).value;
+    for(const key of ['price','rating','time']){
+      const lo=key+'Low',hi=key+'High';
+      for(const k of [lo,hi])if(control(k).value!=='')f[k]=Number(control(k).value);
+      control(hi).setCustomValidity(f[lo]>f[hi]?'上限应不小于下限。':'');
+    }
+    return f;
+  }
+  function count(){
+    const f=readFilters(),author=control('author').value,tag=control('tag').value;
+    const n=source.filter(x=>matchesLibrary(x,terms,author,tag,f)).length;
+    apply.textContent='查看 '+n+' 个模组';
+  }
+  let pending;
+  form.oninput=()=>{
+    readFilters();
+    clearTimeout(pending);
+    pending=setTimeout(count,120);
+  };
+  popupCleanup=()=>clearTimeout(pending);
+  id('clearFilters').onclick=()=>{
+    for(const el of form.querySelectorAll('input,select'))el.value='';
+    count();
+  };
+  form.onsubmit=e=>{
+    e.preventDefault();
+    const next=readFilters();
+    if(!form.reportValidity())return;
+    byAuthor=control('author').value;
+    byTag=control('tag').value;
+    facets=next;
+    closeModal();
+    render();
+  };
+  count();
+}
+function matchesAuthor(x,author=byAuthor){
+  if(!author)return true;
+  if(author==='*')return authorStars.includes(x.creator);
+  if(author==='!')return !x.creator;
+  return x.creator===author.slice(1);
 }
 // Normalize once per record, including long descriptions. Editing replaces the
 // record object, and folder edits replace the folder tree.
@@ -80,21 +200,23 @@ function matchesTerms(terms,hay,booth){
 }
 function recordText(x){
   let entry=searchIndex.get(x);
-  if(!entry||entry.tree!==folders){
-    const text=searchText([x.title,x.original,x.creator,x.shop,x.author,x.story,x.sourceStory,x.review,x.buyNote,
+  const name=displayCreator(x.creator);
+  if(!entry||entry.tree!==folders||entry.name!==name){
+    const text=searchText([x.title,x.original,x.creator,name,x.shop,x.author,x.story,x.sourceStory,x.review,x.buyNote,
       x.tags,x.players,x.system,x.date,x.price,x.booth&&'BOOTH #'+x.booth,x.spll&&'SPLL:'+x.spll,
       ...x.groups.map(groupName)].join(' '));
-    entry={tree:folders,text};
+    entry={tree:folders,name,text};
     searchIndex.set(x,entry);
   }
   return entry.text;
 }
+function matchesLibrary(x,terms,author,tag,f){
+  return matchesAuthor(x,author)&&(!tag||tagsOf(x.tags).includes(tag))&&matchesFacets(x,f)&&
+    (!terms.length||matchesTerms(terms,recordText(x),x.booth));
+}
 function shown(items=scope()){
   const terms=searchTerms(id('search').value);
-  return sorted(visibleSource(items).filter(x=>{
-    if(!matchesAuthor(x)||(byTag&&!tagsOf(x.tags).includes(byTag)))return false;
-    return !terms.length||matchesTerms(terms,recordText(x),x.booth);
-  }));
+  return sorted(visibleSource(items).filter(x=>matchesLibrary(x,terms,byAuthor,byTag,facets)));
 }
 // Wait for the IME to commit. Enter and clearing the field apply immediately.
 function bindSearch(input,apply,delay=130){
@@ -153,6 +275,7 @@ function renderPages(container,rows,makeRow,size,root=null,restore=0){
 function changeView(key='all') {
   filter=folder(key)||['fav','none'].includes(key)?key:'all';
   byAuthor=byTag=id('search').value='';
+  facets={};
   setDrawer(false);
   render();
 }
@@ -165,6 +288,7 @@ function setDrawer(value) {
   id('shade').hidden=!value;
 }
 function initLibrary() {
+  id('libraryFilter').onclick=libraryFilterDialog;
   id('drawer').onclick=()=>setDrawer(true);
   id('shade').onclick=()=>setDrawer(false);
   id('newFolder').onclick=()=>folderDialog();
@@ -212,8 +336,12 @@ function renderRail(rows,all=scope()) {
   id('heading').textContent=groupName();
   id('num').textContent=rows.length;
   id('folderEdit').hidden=!currentFolder();
+  const count=filterTotal();
+  id('filterCount').hidden=!count;
+  id('filterCount').textContent=count||'';
+  id('libraryFilter').classList.toggle('active',!!count);
   const ctx=id('context');
-  ctx.innerHTML=(byAuthor?`<button id="clearAuthor">${esc(byAuthor==='*'?'收藏的作者':byAuthor==='!'?'未填作者':byAuthor.slice(1))}${icon('x')}</button>`:'')+
+  ctx.innerHTML=(byAuthor?`<button id="clearAuthor">${esc(byAuthor==='*'?'收藏的作者':byAuthor==='!'?'未填作者':displayCreator(byAuthor.slice(1)))}${icon('x')}</button>`:'')+
     (byTag?`<button id="clearTag"># ${esc(byTag)}${icon('x')}</button>`:'');
   ctx.hidden=!ctx.childElementCount;
   if(byTag)id('clearTag').onclick=()=>chooseTag(byTag);

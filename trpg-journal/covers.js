@@ -1346,7 +1346,10 @@ const CoverArt=(()=>{
 
   return {paint,idFor,deck,valid,recolor,automatic,unpack,BASE,COUNT};
 })();
-function drawType(canvas,record,ti){CoverArt.paint(canvas,record,ti)}
+function drawType(canvas,record,ti){
+  const creator=displayCreator(record.creator||record.shop);
+  CoverArt.paint(canvas,creator&&creator!==record.creator?{...record,creator}:record,ti);
+}
 
 // Preserve artwork already chosen in v54.
 function drawClassicCover(canvas,record,ti) {

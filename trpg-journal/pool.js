@@ -8,6 +8,22 @@ function yen(value) {
   return Number.isSafeInteger(n)?n:null;
 }
 
+// BOOTH amounts may be plain numbers, currency labels or a range of versions.
+function priceBounds(value){
+  const s=String(value??'').normalize('NFKC').trim();
+  const amount=yen(s);
+  if(amount!==null)return [amount,amount];
+  const ends=s.split(/\s*[~〜～–—-]\s*/).map(yen);
+  return ends.length===2&&ends.every(n=>n!==null)?ends.sort((a,b)=>a-b):null;
+}
+function posterPrice(value){
+  const price=String(value??'').trim().replace(/^价格\s*[:：]?\s*/,'');
+  const range=priceBounds(price);
+  if(!range)return price.replace(/[¥￥]\s*/g,'¥');
+  const [lo,hi]=range;
+  return '¥'+lo.toLocaleString('en-US')+(hi===lo?'':'～¥'+hi.toLocaleString('en-US'));
+}
+
 // The reader and the offline importer use the same parser. Match names and
 // prices within a single offer, never by zipping two independent lists.
 function boothVariants(product,root){
@@ -177,7 +193,7 @@ function versionPicker(row,holder,amount,changed=()=>{}){
 function poolReport(rows,fields) {
   return rows.map(r=>{
     const option=selectedVariant(r),price=yen(r.price);
-    return [fields.title&&r.title,fields.creator&&r.creator&&'作者 '+r.creator,
+    return [fields.title&&r.title,fields.creator&&r.creator&&'作者 '+displayCreator(r.creator),
       fields.variant&&option?.name&&'版本 '+option.name,
       fields.price&&(versionPending(r)?rangeLabel(r.variants):price===null?r.price:price+' 日元'),
       fields.booth&&r.booth&&'BOOTH '+r.booth,fields.spll&&r.spll&&'SPLL '+r.spll,

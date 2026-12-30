@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="journal-version" content="67">
+<meta name="journal-version" content="68">
 <meta name="theme-color" content="#ffffff"><meta name="referrer" content="no-referrer">
 <title>幕间手记 · 模组库</title><link rel="icon" href="mark.svg">
 <script>
@@ -99,6 +99,7 @@ if(location.hash.startsWith('#booth-page=')){
 </header>
 <div class="bar">
 <div class="heading"><h1 id="heading"></h1><span id="num"></span><button class="icon" id="folderEdit" title="编辑当前文件夹" aria-label="编辑当前文件夹" data-icon="more" hidden></button></div>
+<button id="libraryFilter" data-icon="filters" type="button" aria-haspopup="dialog">筛选<span id="filterCount" hidden></span></button>
 <div class="toolbar row">
 <label class="sort" data-icon="sort"><select id="sort" aria-label="排序"><option value="updated">最近更新</option><option value="desc">日期倒序</option><option value="asc">日期正序</option><option value="rating">评分最高</option><option value="title">模组名称</option></select></label>
 <div class="switch row"><button data-icon="grid" aria-label="卡片视图" title="卡片视图" id="grid"></button><button data-icon="list" aria-label="列表视图" title="列表视图" id="list"></button></div>

@@ -1,6 +1,13 @@
 'use strict';
 function detectSPLL(raw) {
-  return String(raw||'').normalize('NFKC').match(/SPLL(?:E(?=\s*[:#]))?\s*[:#-]?\s*([a-z]{0,3}\s*\d{3,12})/i)?.[1].replace(/\s+/g,'').toUpperCase()||'';
+  const s=String(raw||'').normalize('NFKC');
+  const m=s.match(/SPLL(?:E(?=\s*[:#]))?\s*(?:No\.?|编号|番号|第)?\s*[:#.\-・]?\s*([a-z]{0,3})[ \t-]*(\d{3,12})(?!\d)/i);
+  return m?(m[1]+m[2]).toUpperCase():'';
+}
+function recordSPLL(r){
+  const value=String(r.spll??'').trim().normalize('NFKC');
+  return detectSPLL(value)||value.replace(/^spll\s*[:#-]?\s*/i,'')||
+    detectSPLL([r.original,r.title,r.sourceStory,r.story].join('\n'));
 }
 function parseNo(text) {
   let s = text.trim().normalize('NFKC');
@@ -56,7 +63,7 @@ function readProduct(item) {
   if (!story)
     story =
       all.match(
-        /(?:^|\n)[\s【「〔■◇◆□●✧\[]*(?:あらすじ|粗筋|ストーリー|物語の始まり|synopsis)[ \t　】」〕\]:：]*\n?([\s\S]+?)(?=\n\s*(?:【[^】]+】|[■◆◇□]\s*\S)|$)/im,
+        /(?:^|\n)[\s【「〔■◇◆□●✧\[]*(?:あらすじ|粗筋|ストーリー|物語の始まり|synopsis)[ \t　】」〕\]:：]*\n?([\s\S]+?)(?=\n\s*(?:【[^】]+】|[■◆◇□]\s*\S)|$)/i,
       )?.[1] || '';
   const admin =
     /内容物|素材|ファイル|規約|禁止事項|封入|収録内容|注意事項|更新履歴|頒布物|権利表記|免責|確認ください|クレジット|商品内容|ダウンロード|ご利用|事前情報|購入前|利用範囲|禁止|値段|更新情報/i;
@@ -95,7 +102,7 @@ function readProduct(item) {
     system,
     variants,
     price: variants.length?rangeLabel(variants):String(item.price ?? ''),
-    spll:detectSPLL(title+'\n'+all),
+    spll:recordSPLL({spll:item.spll,title,story:all}),
     loss,
     story: tidy(story),
     images: item.images || [],
@@ -662,6 +669,7 @@ function boothInput(x, paint, quick) {
     quickCopy.hidden=true;
     x.shop = p.shop || '';
     x.shopId = p.shopId || '';
+    if(!v.spll&&picker.dataset.booth===p.id)v.spll=id('fspll').value;
     for (let k of [
       'title',
       'creator',

@@ -172,7 +172,8 @@ const defaultsPoster = {
   serial: true,
   columns: 1,
   cover: 'full',
-  price:false,
+  price: true,
+  identifiers: true,
   meta: true,
   story: true,
   review: true,
@@ -182,7 +183,8 @@ const defaultsPoster = {
 };
 const posterChecks = [
   ['head','显示题头'], ['serial','显示序号（Nº 01）'],
-  ['meta','基本信息 / 署名'], ['price','价格'],
+  ['meta','基本信息 / 署名'], ['identifiers','BOOTH / SPLL 编号'],
+  ['price','价格'],
   ['rating','星级评分'], ['tags','HO / 标签'],
   ['story','模组概要'], ['review','个人简评'],
 ];
@@ -202,8 +204,6 @@ function cleanPoster(value) {
   if (v.gap >= 1.3 && v.gap <= 2.3) p.gap = +v.gap;
   if(Number.isFinite(v.paragraphGap)&&v.paragraphGap>=0&&v.paragraphGap<=120)
     p.paragraphGap=Math.round(v.paragraphGap);
-  // Old saved layouts used one body line per blank line, and 留白 had no serial.
-  else if(v.paragraphGap===undefined&&v.size&&v.gap)p.paragraphGap=Math.round(p.size*p.gap);
   if(p.template===1&&v.serial===undefined)p.serial=false;
   return p;
 }
@@ -290,22 +290,27 @@ async function planPoster(rows, p, name, alive) {
     });
   }
   const font = (n, f, b = false) => (b && f < 2 ? '700 ' : '400 ') + n + 'px ' + fontCSS(f);
-  function flow(s, X, width, sz, lh, f, color, b = false, blankHeight = lh) {
-    let face = font(sz, f, b);
+  function flow(s, X, width, sz, lh, f, color, b = false, paragraphGap) {
+    const face = font(sz, f, b);
     m.font = face;
-    for (let line of lines(m, s, width)) {
-      if(!line){y+=blankHeight;continue}
-      text(line, X, y + lh / 2, face, color, 'left', width);
-      y += lh;
+    // Keep hard returns separate from the automatic wraps inside a paragraph.
+    const paragraphs = paragraphGap === undefined ? [s] : s.split(/\r\n?|\n/);
+    for (const [index, para] of paragraphs.entries()) {
+      if (index) y += paragraphGap;
+      if (paragraphGap !== undefined && !para.trim()) continue;
+      for (const line of lines(m, para, width)) {
+        if (line) text(line, X, y + lh / 2, face, color, 'left', width);
+        y += lh;
+      }
     }
   }
   // Measure in the selected font. Keep each identifier and price intact when wrapping.
-  function metadata(details,refs,X,width){
+  function metadata(details,refs,X,width,fullLeft,contentWidth,coverBottom){
     const size=Math.round(p.size*0.84),lh=Math.ceil(p.size*1.45);
     const face=font(size,p.bodyFont);
     m.font=face;
     function fit(parts){
-      for(const separator of ['   ·   ','  ·  ',' · ','\u2009·\u2009','\u200a·\u200a','·']){
+      for(const separator of [' · ','\u2009·\u2009','\u200a·\u200a','·']){
         const line=parts.join(separator);
         if(m.measureText(line).width<=width)return line;
       }
@@ -315,9 +320,20 @@ async function planPoster(rows, p, name, alive) {
       text(line,X,y+lh/2,face,muted,'left',width);
       y+=lh;
     }
-    const together=fit([...details,...refs]);
+    const all=[...details,...refs];
+    let together=fit(all);
     if(together)return put(together);
-    // In narrow templates reserve a row for BOOTH, SPLL and price together.
+    // Use the full card below a side cover before reducing the type size.
+    if(width<contentWidth){
+      X=fullLeft;
+      width=contentWidth;
+      y=Math.max(y,coverBottom);
+      together=fit(all);
+      if(together)return put(together);
+    }
+    const compact=all.join('·');
+    if(m.measureText(compact).width<=width*1.12)return put(compact);
+    // Long rows wrap between fields. Keep both IDs together with the price.
     for(const group of [details,refs]){
       // Pack from the end so a short price stays with its nearest identifier.
       const wrapped=[];
@@ -332,8 +348,7 @@ async function planPoster(rows, p, name, alive) {
       if(row.length)wrapped.push(row);
       for(const parts of wrapped.reverse()){
         const line=fit(parts);
-        if(line)put(line);
-        else flow(parts[0],X,width,size,lh,p.bodyFont,muted);
+        put(line || parts[0]);
       }
     }
   }
@@ -466,18 +481,18 @@ async function planPoster(rows, p, name, alive) {
       true,
     );
     y += 12;
-    const price=p.price?String(r.price??'').trim():'';
+    const price=p.price?posterPrice(r.price):'';
     const info = p.meta ? [
       ...r.groups.filter(folder).map(groupName),
       r.system,r.players,r.hours?duration(r.hours):'',
     ].filter(Boolean) : [];
-    const refs = p.meta ? [
+    const refs = p.identifiers ? [
       r.booth?'BOOTH #'+r.booth:'',
       r.spll?'SPLL:'+r.spll:'',
     ].filter(Boolean) : [];
     if (p.meta && (r.creator || r.shop))
       flow(
-        '作  /  ' + (r.creator || r.shop),
+        '作  /  ' + displayCreator(r.creator || r.shop),
         titleLeft,
         titleWidth,
         Math.round(p.size * 0.87),
@@ -485,12 +500,8 @@ async function planPoster(rows, p, name, alive) {
         p.bodyFont,
         muted,
       );
-    if(info.length||refs.length){
-      if(price)refs.push('价格 '+price);
-      metadata(info,refs,titleLeft,titleWidth);
-    }else if(price){
-      flow('价格 '+price,titleLeft,titleWidth,p.size,Math.ceil(p.size*1.55),p.bodyFont,accent);
-    }
+    if(price)refs.push(price);
+    if(info.length||refs.length)metadata(info,refs,titleLeft,titleWidth,left,content,minY);
     if (p.tags && r.tags)
       flow(
         r.tags,
@@ -763,7 +774,7 @@ function studio(one) {
         '<input type="range" id="pParagraphGap" min="0" max="120" step="1" value="' + p.paragraphGap + '">',
       ) +
       '</div>' +
-      '<small class="sub">段间距调节概要和简评中的空行，设为 0 可去掉额外留白。</small>' +
+      '<small class="sub">概要和简评中，自动折行用行距。每按一次回车另加一份段间距，设为 0 可取消额外留白。</small>' +
       '<div class="two">' +
       field(
         '图片排列',
@@ -883,7 +894,7 @@ function studio(one) {
           }),
           loadFace(
             style.bodyFont,
-            '模组概要个人简评价格 BOOTH # SPLL: · 0123456789' +
+            '模组概要个人简评¥ BOOTH # SPLL: · 0123456789' +
               set
                 .map((x) =>
                   [
@@ -894,7 +905,7 @@ function studio(one) {
                     x.players,
                     x.hours,
                     x.author,
-                    x.creator,
+                    displayCreator(x.creator||x.shop),
                     x.shop,
                     x.groups.map(groupName).join(''),x.price,x.spll,
                     x.booth,

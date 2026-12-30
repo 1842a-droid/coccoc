@@ -1016,7 +1016,7 @@ h1{font-size:25px;line-height:1.5;letter-spacing:.025em}
 .pills button[data-group],.meta span{background:color-mix(in srgb,var(--tint) 16%,var(--panel));color:color-mix(in srgb,var(--tint) 66%,var(--ink))}
 .pills button:hover,.credit .writer:hover{color:var(--p);background:var(--light)}
 .pills:empty,.summary:empty{display:none}
-.summary{font:14px/1.75 var(--body);color:var(--soft);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;margin-bottom:13px}
+.summary{font:14px/1.75 var(--body);color:var(--soft);display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;margin-bottom:13px}
 .byline+.pills:empty+.summary{margin-top:9px}
 .cardEnd{border-top:1px solid var(--line);padding-top:11px;margin-top:auto;font:12px/1.6 system-ui;color:var(--muted)}
 .stars,.rateSlot,.pin.on{color:#e9a23c}
@@ -1030,7 +1030,7 @@ h1{font-size:25px;line-height:1.5;letter-spacing:.025em}
 .list .byline,.list .nameRow{justify-content:flex-start}
 .list .byline small{margin-left:0}
 .list .pills{grid-column:2;grid-row:1;margin:0;max-width:260px}
-.list .summary{margin:5px 0 0;-webkit-line-clamp:1}
+.list .summary{margin:5px 0 0;-webkit-line-clamp:2}
 .list .cardEnd{grid-column:2;grid-row:2/4;border:none;flex-direction:column;align-items:flex-end;padding:0}
 .empty{grid-column:1/-1;text-align:center;display:grid;justify-items:center;gap:18px;padding:90px 0;color:var(--muted)}
 .empty svg{width:42px;height:42px}
@@ -1094,7 +1094,8 @@ summary{color:var(--soft);font-weight:600}
   .actionBar .sub{font-size:12px}
   .stack{gap:13px}
   .three{grid-template-columns:1fr 1fr}
-  .list .pills,.list .summary{display:none}
+  .list .pills{display:none}
+  .list .summary{font-size:13px;line-height:1.55}
   .list .cardEnd,.list .byline,.list .nameRow{grid-column:1;grid-row:auto}
   .list .cardEnd{margin-top:6px;flex-direction:row;align-items:center}
   .list .cardBody{display:block}
@@ -1369,4 +1370,26 @@ summary{color:var(--soft);font-weight:600}
   #products label{font-size:13px;gap:6px}
   #products select{width:70px}
   #bringShop{padding-inline:9px;font-size:13px}
+}
+
+/* Keep the filter control beside the section heading on phones. */
+#libraryFilter{margin-left:auto;flex:none;padding:0 10px;gap:6px;min-height:34px;border-radius:9px;font-size:13px;color:var(--soft)}
+#libraryFilter svg{width:16px}
+#libraryFilter.active{background:var(--light);color:var(--p);border-color:transparent}
+#filterCount{border-radius:10px;background:var(--p);color:var(--panel);padding:1px 6px;font:600 12px/1.45 system-ui}
+#filterForm .two{gap:12px}
+#filterForm fieldset{border:0;margin:0;padding:0;min-width:0}
+#filterForm legend{font-size:13px;font-weight:600;padding:0;margin:0 0 6px}
+#filterForm fieldset>div{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:10px;color:var(--muted);font-size:13px}
+#filterForm select{min-width:0;width:100%;min-height:42px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--ink);padding:8px;font-weight:400;font-size:14px}
+#filterForm input{color:var(--ink)}
+.authorEditor{width:min(450px,92%);overflow:auto;padding:20px}
+.authorEditor .row{justify-content:flex-end}
+.authorEditor .stack{gap:12px}
+.authorEditor [role=alert]:empty{display:none}
+@media(max-width:760px){
+  .bar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+  .toolbar{grid-column:1/-1;justify-content:space-between}
+  #libraryFilter{min-height:36px}
+  #filterForm .two{gap:10px}
 }
