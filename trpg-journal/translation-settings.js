@@ -140,9 +140,9 @@ async function translateAPI(text,mode,signal,config){
   }finally{clearTimeout(timer);signal.removeEventListener('abort',stop)}
 }
 
-function translationField(){
+function translationField(autoDefault=translatorPrefs.auto){
   return '<div class="translationBox">'+
-    '<div class="between">'+check('autoStory','自动翻译简介',translatorPrefs.auto)+
+    '<div class="between">'+check('autoStory','自动翻译简介',autoDefault)+
     '<button type="button" class="link" id="translationSetup" title="翻译设置"></button></div>'+
     '<input type="hidden" id="translation"><input type="hidden" id="ollamaModel"><input type="hidden" id="translationEndpoint">'+
     '<div class="sub" role="status" id="translationStatus"></div></div>';
@@ -150,7 +150,7 @@ function translationField(){
 function importEngine(){
   return id('autoStory').checked?id('translation').value:'';
 }
-function bindTranslation(signal,onchange){
+function bindTranslation(signal,onchange,{followDefault=true}={}){
   const mode=id('translation'),auto=id('autoStory'),button=id('translationSetup');
   function sync(){
     const config=translatorConfig();
@@ -165,7 +165,8 @@ function bindTranslation(signal,onchange){
     const oldDefault=translatorPrefs.auto;
     openTranslationSettings(()=>{
       if(signal.aborted)return;
-      auto.checked=!!translatorPrefs.mode&&(turnOn||(oldDefault===translatorPrefs.auto?auto.checked:translatorPrefs.auto));
+      const useDefault=followDefault&&oldDefault!==translatorPrefs.auto;
+      auto.checked=!!translatorPrefs.mode&&(turnOn||(useDefault?translatorPrefs.auto:auto.checked));
       sync();
     },signal);
   }
@@ -194,7 +195,8 @@ function openTranslationSettings(onSave,parentSignal){
     '<div class="translatorBody stack">'+
     field('日语 → 简体中文','<select id="translatorChoice">'+opts([['','选择翻译方式']],translatorPrefs.mode)+
       group('在线翻译',['youdao','baidu','aliyun','caiyun','web'])+group('模型',['custom1','deepseek'])+group('本地翻译',['local','ollama'])+'</select>')+
-    check('autoDefault','导入 BOOTH 时默认翻译简介',translatorPrefs.auto)+
+    check('autoDefault','单个商品和批量链接导入时默认翻译简介',translatorPrefs.auto)+
+    '<p class="sub">按店铺导入的默认选项在「网站设置」中单独设置。</p>'+
     '<div id="translatorFields" class="stack"></div>'+
     '<div class="sub" role="status" id="trialResult"></div></div>'+
     '<div class="translatorFoot formEnd"><button id="testTranslator">试译一句</button>'+

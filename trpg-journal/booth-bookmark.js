@@ -128,43 +128,51 @@ async function takeBoothPage(){
 }
 
 // The bookmark is self-contained. It never loads code from another origin.
-const launch='void ('+takeBoothPage.toString().replace(/\s*\n\s*/g,' ')+')()';
-const bookmark='javascript:'+encodeURIComponent(launch);
+const small=String.raw`javascript:void(function(){var h=location.hostname.match(/^(?:([\w-]+)\.)?booth\.pm$/),m=location.pathname.match(/\/items\/(\d+)/);if(h&&(m||h[1]))location.assign('https://1842a-droid.github.io/coccoc/trpg-journal/index.html#booth'+(m?'='+m[1]:'-shop='+h[1]))})()`;
+function fullBookmark(){
+  const launch='void ('+takeBoothPage.toString().replace(/\s*\n\s*/g,' ')+')()';
+  return 'javascript:'+encodeURIComponent(launch);
+}
 const drag=document.getElementById('drag'),copy=document.getElementById('copy');
 const message=document.getElementById('result'),raw=document.getElementById('raw');
-drag.href=bookmark;
+const tab=document.getElementById('method');
+let active;
 drag.onclick=e=>{
   e.preventDefault();
-  message.textContent='电脑请拖到书签栏。手机请用下方的复制按钮。';
-};
-raw.value=bookmark;
-const small=String.raw`javascript:void(function(){var h=location.hostname.match(/^(?:([\w-]+)\.)?booth\.pm$/),m=location.pathname.match(/\/items\/(\d+)/);if(h&&(m||h[1]))location.assign('https://1842a-droid.github.io/coccoc/trpg-journal/index.html#booth'+(m?'='+m[1]:'-shop='+h[1]))})()`;
-document.getElementById('copyShort').onclick=async()=>{
-  try{await navigator.clipboard.writeText(small);message.textContent='短书签已复制，替换书签网址即可。'}
-  catch{raw.hidden=false;raw.value=small;raw.focus();raw.select();message.textContent='请复制下方短书签。'}
+  message.textContent='请把「带回手记」拖到电脑浏览器的书签栏。';
 };
 copy.onclick=async()=>{
-  raw.value=bookmark;
+  const method=active,code=method==='android'?small:fullBookmark();
   try{
-    await navigator.clipboard.writeText(bookmark);
-    message.textContent='已复制。请编辑书签，把原网址全部替换成刚复制的内容。';
-    copy.textContent='已复制 ✓';
+    await navigator.clipboard.writeText(code);
+    if(method!==active)return;
+    raw.hidden=true;
+    message.textContent='已复制。请用刚复制的代码替换书签网址。';
   }catch{
+    if(method!==active)return;
+    raw.value=code;
     raw.hidden=false;
     raw.focus();
     raw.select();
-    raw.setSelectionRange(0,raw.value.length);
-    message.textContent='浏览器没能自动复制。请在下方全选并复制书签代码。';
+    raw.setSelectionRange(0,code.length);
+    message.textContent='浏览器没能自动复制，请手动复制下方选中的代码。';
   }
 };
-const tab=document.getElementById('method');
-function choose(active){
+function choose(method){
+  active=method;
   document.querySelectorAll('button[data-method]').forEach(button=>{
     const selected=button.dataset.method===active;
     button.setAttribute('aria-pressed',String(selected));
     document.getElementById(button.dataset.method).hidden=!selected;
   });
+  raw.hidden=true;
+  raw.value='';
+  message.textContent='';
+  if(active==='desktop')drag.href=fullBookmark();
+  else drag.removeAttribute('href');
   document.getElementById('mobileCopy').hidden=active==='desktop';
+  copy.textContent=active==='android'?'复制短书签':'复制书签代码';
 }
 tab.onclick=e=>{if(e.target.dataset.method)choose(e.target.dataset.method)};
-choose(/iPad|iPhone|iPod/i.test(navigator.userAgent)?'ios':/Android/i.test(navigator.userAgent)?'android':'desktop');
+const android=navigator.userAgentData?.platform==='Android'||/Android/i.test(navigator.userAgent);
+choose(android?'android':/iPad|iPhone|iPod/i.test(navigator.userAgent)?'ios':'desktop');

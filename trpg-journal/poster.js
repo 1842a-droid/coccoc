@@ -166,6 +166,7 @@ const defaultsPoster = {
   bodyFont: 0,
   color: colors[0],
   size: 34,
+  titleSize: 58,
   gap: 1.75,
   paragraphGap: 16,
   serial: true,
@@ -197,6 +198,7 @@ function cleanPoster(value) {
   if (['full', 'crop', 'none'].includes(v.cover)) p.cover = v.cover;
   if ([1, 2, 3].includes(v.columns)) p.columns = v.columns;
   if (v.size >= 24 && v.size <= 50) p.size = +v.size;
+  if (Number.isInteger(v.titleSize) && v.titleSize >= 24 && v.titleSize <= 96) p.titleSize = v.titleSize;
   if (v.gap >= 1.3 && v.gap <= 2.3) p.gap = +v.gap;
   if(Number.isFinite(v.paragraphGap)&&v.paragraphGap>=0&&v.paragraphGap<=120)
     p.paragraphGap=Math.round(v.paragraphGap);
@@ -457,8 +459,8 @@ async function planPoster(rows, p, name, alive) {
       r.title,
       titleLeft,
       titleWidth,
-      Math.round(p.size * 1.72),
-      Math.ceil(p.size * 2.35),
+      p.titleSize,
+      Math.ceil(p.titleSize * 1.37),
       p.titleFont,
       fg,
       true,
@@ -745,19 +747,23 @@ function studio(one) {
       '<div class="row"><button id="loadFile" class="link">本次使用本地字体</button><small class="muted">TTF / OTF / WOFF2</small><input type="file" hidden id="fontFile" accept=".ttf,.otf,.woff,.woff2"></div>' +
       '<div class="two">' +
       field(
-        '字号 <output id="size"></output>',
+        '标题字号 <output id="titleSize"></output>',
+        '<input type="range" id="pTitleSize" min="24" max="96" value="' + p.titleSize + '">',
+      ) +
+      field(
+        '正文字号 <output id="size"></output>',
         '<input type="range" id="ps" min="24" max="50" value="' + p.size + '">',
       ) +
       field(
         '行距 <output id="gap"></output>',
         '<input type="range" id="pg" min="1.3" max="2.3" step=".05" value="' + p.gap + '">',
       ) +
-      '</div>' +
       field(
         '段间距 <output id="paragraphGap"></output>',
-        '<input type="range" id="pParagraphGap" min="0" max="120" step="1" value="' + p.paragraphGap + '">' +
-        '<small class="sub">调节概要和简评中的空行，设为 0 可去掉额外留白。</small>',
+        '<input type="range" id="pParagraphGap" min="0" max="120" step="1" value="' + p.paragraphGap + '">',
       ) +
+      '</div>' +
+      '<small class="sub">段间距调节概要和简评中的空行，设为 0 可去掉额外留白。</small>' +
       '<div class="two">' +
       field(
         '图片排列',
@@ -833,6 +839,7 @@ function studio(one) {
       color: id('pc').value,
       titleFont: +id('pt').value,
       bodyFont: +id('pb').value,
+      titleSize: +id('pTitleSize').value,
       size: +id('ps').value,
       gap: +id('pg').value,
       paragraphGap: +id('pParagraphGap').value,
@@ -841,6 +848,7 @@ function studio(one) {
     });
     for (let k of bools) p[k] = id('p' + k).checked;
     id('cols').disabled = rows.length < 2 || separate;
+    id('titleSize').textContent = p.titleSize + ' px';
     id('size').textContent = p.size + ' px';
     id('gap').textContent = p.gap;
     id('paragraphGap').textContent = p.paragraphGap + ' px';
@@ -979,7 +987,7 @@ function studio(one) {
   }
   function applyPlan(settings,heading=''){
     p=cleanPoster(settings);
-    for(const [k,name] of Object.entries({pc:'color',pt:'titleFont',pb:'bodyFont',ps:'size',pg:'gap',pParagraphGap:'paragraphGap',cols:'columns',crop:'cover'}))id(k).value=p[name];
+    for(const [k,name] of Object.entries({pc:'color',pt:'titleFont',pb:'bodyFont',pTitleSize:'titleSize',ps:'size',pg:'gap',pParagraphGap:'paragraphGap',cols:'columns',crop:'cover'}))id(k).value=p[name];
     id('headline').value=heading;
     for(const k of bools)id('p'+k).checked=p[k];
     update();

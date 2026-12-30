@@ -32,21 +32,22 @@ summary{cursor:pointer;font-weight:600;color:var(--ink)}
 details{padding:14px 0;border-top:1px solid var(--rule)}
 [hidden]{display:none!important}
 </style>
-<script src="booth-bookmark.js" defer></script>
+<script src="booth-bookmark.js?short" defer></script>
 </head>
 <body>
 <main>
 <header><img width="32" height="32" src="mark.svg" alt="">幕间手记<a href="./index.html">返回手记 ↗</a></header>
 <h1>把 BOOTH 商品带回手记</h1>
-<p>手机用 Via 可直接 <a href="./booth-reader.user.js">安装 BOOTH 读取脚本</a>，刷新手记后粘贴商品或店铺链接即可。下方的完整书签是备用方式。</p>
-<div><button id="copyShort">复制手机短书签</button><p>需要读取脚本。只带回商品编号或店铺网址，在手记里点「获取」或「读取店铺」，不用复制下方的完整代码。</p></div>
+<p>选好设备，把「带回手记」保存到平时打开 BOOTH 的浏览器里。</p>
 <section>
 <nav id="method" aria-label="选择设备">
 <button data-method="desktop" aria-pressed="true">电脑</button>
 <button data-method="android" aria-pressed="false">安卓</button>
 <button data-method="ios" aria-pressed="false">iPhone</button>
 </nav>
-<div id="mobileCopy" hidden><button id="copy">复制书签代码</button></div>
+<div id="mobileCopy" hidden><button id="copy"></button></div>
+<p id="result" role="status"></p>
+<textarea hidden readonly id="raw" rows="4" aria-label="书签代码"></textarea>
 <div id="desktop">
 <a id="drag" draggable="true" title="拖动到浏览器书签栏">带回手记</a>
 <ol>
@@ -56,10 +57,11 @@ details{padding:14px 0;border-top:1px solid var(--rule)}
 </ol>
 </div>
 <div id="android" hidden>
+<p>短书签只带回商品编号或店铺网址。请先在 Via 等支持脚本的浏览器中<a href="./booth-reader.user.js">安装 BOOTH 读取脚本</a>，装过可跳过。</p>
 <ol>
-<li>点上方「复制书签代码」，然后在 Chrome 菜单里把本页加到书签。</li>
-<li>编辑这条书签，名称填<strong>带回手记</strong>。清空网址，粘贴刚才的整段代码并保存。</li>
-<li>打开 BOOTH 商品或店铺。在地址栏输入<strong>带回手记</strong>，点下拉列表里带星标的书签。不要按搜索。</li>
+<li>点「复制短书签」，把本页加入书签，再编辑这条书签。</li>
+<li>把名称改为<strong>带回手记</strong>，用刚复制的代码替换整个网址并保存。</li>
+<li>打开 BOOTH 商品页或店铺，点<strong>带回手记</strong>。回到手记后点「获取」或「读取店铺」。</li>
 </ol>
 </div>
 <div id="ios" hidden>
@@ -69,13 +71,11 @@ details{padding:14px 0;border-top:1px solid var(--rule)}
 <li>在 Safari 打开 BOOTH 的商品或店铺，等内容显示后，在书签列表点<strong>带回手记</strong>。</li>
 </ol>
 </div>
-<p id="result" role="status"></p>
-<textarea hidden readonly id="raw" rows="4" aria-label="书签代码"></textarea>
 </section>
 <details><summary>点了书签没有反应</summary>
 <p>请用平时记录手记的浏览器打开 BOOTH，避免在聊天软件内打开。确认书签网址以 <code>javascript:</code> 开头。若浏览器或页面禁止执行书签，可在商品页全选复制，再粘贴到手记的 BOOTH 输入框。</p></details>
 <details><summary>会带回哪些资料？</summary>
-<p>商品页会提取能识别的标题、店铺、编号、版本价格、简介和图片链接。店铺书签会从首页尝试翻页，最多带回 100 件。中断时可在手记用脚本「补读全店」。不会读取账号凭据、购买记录或下载文件。</p>
-<p>资料通过网址片段交给手记，打开时移除。有脚本时点小图即可选作封面。核对后再保存或翻译。<a href="booth-bookmark.js">查看书签源码</a></p></details>
+<p>安卓短书签只传商品编号或店铺网址。电脑和 iPhone 书签会提取商品页上的标题、店铺、编号、价格、简介和图片链接，或从店铺首页尝试翻页，最多带回 100 件。</p>
+<p>资料通过网址片段交给手记，打开时移除。书签不会读取账号凭据、购买记录或下载文件。核对后再保存或翻译。<a href="booth-bookmark.js?short">查看书签源码</a></p></details>
 <footer>只在无需登录或验证的公开页面使用。不会自动保存或公开记录。</footer>
 </main></body></html>

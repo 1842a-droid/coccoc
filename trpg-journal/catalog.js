@@ -332,6 +332,7 @@ function readShopPage(slug,source){
     return {list,excluded};
 }
 function shopDialog(url = '', dest = 'want', pickup=null) {
+  const canRead=installed();
   modal(
     '按店铺导入',
     '<div id="shopPane" class="stack">' +
@@ -360,8 +361,9 @@ function shopDialog(url = '', dest = 'want', pickup=null) {
       '<button class="link" id="onlyResults" hidden>只选当前结果，取消其他勾选</button></div>'+
       '<div class="checklist" id="products" aria-label="店内商品"></div>'+
       '<div id="shopExtras" class="shopPanel" hidden>'+
-      translationField()+check('enrich','补全简介和封面（较慢，最多 120 件）',installed())+
-      '<p class="sub">补全时读取简介和第一张封面，需启用 BOOTH 读取脚本。关闭后只导入基本资料。</p></div>'+
+      check('enrich','补全简介和封面',canRead&&prefs.shopEnrich)+
+      translationField(canRead&&prefs.shopTranslate&&!!translatorPrefs.mode)+
+      '<p class="sub">只开翻译时不下载封面。两项都关闭时只导入基本资料。补全或翻译需启用 BOOTH 读取脚本，每次最多 120 件。</p></div>'+
       '<div class="shopEnd"><div id="picked" aria-live="polite"></div>'+
       '<button id="extraToggle" class="link" aria-expanded="false" aria-controls="shopExtras">'+icon('settings')+'<span>导入选项</span></button>'+
       '<button class="primary" id="bringShop">加入所选</button></div></div></div>',
@@ -426,11 +428,13 @@ function shopDialog(url = '', dest = 'want', pickup=null) {
   query.onfocus=()=>showPanel(null);
   urlField.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();urlField.blur();button.click()}};
   function updateOptions(){
-    optionsButton.querySelector('span').textContent=id('autoStory').checked?'翻译并补全':enrich.checked?'补全已开':'导入选项';
-    optionsButton.classList.toggle('hasExtras',enrich.checked);
+    const translate=!!importEngine();
+    optionsButton.querySelector('span').textContent=enrich.checked?
+      (translate?'翻译并补全':'补全已开'):(translate?'仅翻译':'导入选项');
+    optionsButton.classList.toggle('hasExtras',translate||enrich.checked);
   }
-  bindTranslation(signal,mode=>{if(mode)enrich.checked=true;updateOptions()});
-  enrich.onchange=()=>{if(!enrich.checked)id('autoStory').checked=false;updateOptions()};
+  bindTranslation(signal,updateOptions,{followDefault:false});
+  enrich.onchange=updateOptions;
   let items = [],
     seen,
     slug = '',
@@ -614,8 +618,6 @@ function shopDialog(url = '', dest = 'want', pickup=null) {
   if(pickup){
     beginShop(parseShop(url));
     includeShop(pickup);
-    id('autoStory').checked=false;
-    updateOptions();
     msg.textContent='书签带回 '+(pickup.pages||1)+' 页，'+items.length+' 件可选，跳过 '+duplicates+' 个重复编号。'+(pickup.complete?'':'可用脚本从首页补读全店，已有编号会跳过。');
     if(!pickup.complete)button.textContent='补读全店';
   }
@@ -627,8 +629,6 @@ function shopDialog(url = '', dest = 'want', pickup=null) {
     if(slug!==shop||!seen)beginShop(shop);
     const before=items.length;
     includeShop(data);
-    id('autoStory').checked=false;
-    updateOptions();
     showShopLink();
     count();
     msg.textContent='本页新增 '+(items.length-before)+' 件，共 '+items.length+' 件可选，跳过 '+duplicates+' 个重复编号。请核对后加入。';
@@ -747,16 +747,16 @@ function shopDialog(url = '', dest = 'want', pickup=null) {
     if(outside&&!confirm('已选 '+selection.length+' 件，其中 '+outside+' 件不在当前搜索结果中。要一起加入吗？'))return;
     const mode=importEngine();
     const issue=missingEngine(mode);
-    if(issue)return toast(issue);
+    if(issue){showPanel(extras);return toast(issue)}
     if(mode==='local')prepareNative().catch(()=>{});
-    const full = !!enrich?.checked || !!mode;
+    const withDetails=enrich.checked,full=withDetails||!!mode;
     if(full&&!installed()){
       showPanel(extras);
-      return toast('逐个补全需要读取脚本，可先取消勾选。');
+      return toast('请先启用 BOOTH 读取脚本，或关闭补全和翻译。');
     }
     if (full && selection.length > 120) {
       showPanel(extras);
-      toast('一次最多补全 120 个。可取消补全，一次加入全部。');
+      toast('一次最多补全或翻译 120 件。关闭两项后可一次加入全部。');
       return;
     }
     const drafts = [];
@@ -770,12 +770,16 @@ function shopDialog(url = '', dest = 'want', pickup=null) {
           if (drafts.length) await delay(900);
           if (signal.aborted) return;
           msg.textContent =
-            '正在补全 ' + (drafts.length + 1) + ' / ' + selection.length + ' · ' + p.title;
+            (withDetails?'正在补全 ':'正在读取简介 ') + (drafts.length + 1) + ' / ' + selection.length + ' · ' + p.title;
           try {
             const detail = await fetchItem(p.id, signal);
-            draft = {...draftOf(detail, drafts.length),price:detail.price||draft.price,
-              variants:detail.variants.length?detail.variants:draft.variants,spll:detail.spll||draft.spll};
-            if (detail.images.length) draft.image = await fetchArt(detail, 0, signal);
+            if(withDetails){
+              draft = {...draftOf(detail, drafts.length),price:detail.price||draft.price,
+                variants:detail.variants.length?detail.variants:draft.variants,spll:detail.spll||draft.spll};
+              if(detail.images.length)draft.image=await fetchArt(detail,0,signal);
+            }else{
+              draft.story=detail.story;
+            }
             if (detail.warning) incomplete++;
           } catch (e) {
             if (signal.aborted) return;

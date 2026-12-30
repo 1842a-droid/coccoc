@@ -66,6 +66,8 @@ const defaults = {
   accent: '#7355b8',
   titleFont: 1,
   bodyFont: 0,
+  shopEnrich: true,
+  shopTranslate: false,
 };
 let prefs = { ...defaults },
   db,
@@ -824,6 +826,8 @@ function cleanPrefs(p) {
     if (Number.isInteger(p[k]) && p[k] < 16 && fontList[p[k]]) a[k] = p[k];
   if ([2, 3, 4].includes(p.cols)) a.cols = p.cols;
   a.view = p.view === 'list' ? 'list' : 'grid';
+  for (const k of ['shopEnrich','shopTranslate'])
+    if(typeof p[k]==='boolean')a[k]=p[k];
   return a;
 }
 id('restoreCovers').onclick=restoreCovers;
@@ -833,6 +837,12 @@ id('settings').onclick = () => {
   modal(
     '网站设置',
     '<form id="config" class="stack">' +
+      '<section class="stack" aria-labelledby="shopDefaultsTitle">'+
+      '<b id="shopDefaultsTitle">店铺导入默认选项</b>'+
+      '<div class="checks">'+
+      check('setShopEnrich','补全简介和封面',prefs.shopEnrich)+
+      check('setShopTranslate','自动翻译简介',prefs.shopTranslate&&!!translatorPrefs.mode)+
+      '</div><p class="sub">只开翻译时，读取并翻译简介，不下载封面。导入时可以临时调整。</p></section>'+
       '<button type="button" class="between" id="configTranslation">翻译与密钥<span class="sub">' + esc(translatorLabel()) + ' ›</span></button>' +
       field('手记标题', input('setName', prefs.name, '幕间手记', 'maxlength="36" required')) +
       field(
@@ -874,9 +884,21 @@ id('settings').onclick = () => {
       '"></div>' +
       '<p class="sub">网站设置和长图排版偏好保存在当前浏览器，导出完整备份时一并保存。</p><button class="primary">保存设置</button></form>',
   );
-  id('configTranslation').onclick=()=>openTranslationSettings(()=>{
-    id('configTranslation').querySelector('span').textContent=translatorLabel()+' ›';
-  });
+  const shopTranslate=id('setShopTranslate');
+  function editTranslator(enableShop){
+    openTranslationSettings(()=>{
+      id('configTranslation').querySelector('span').textContent=translatorLabel()+' ›';
+      if(!translatorPrefs.mode)shopTranslate.checked=false;
+      else if(enableShop)shopTranslate.checked=true;
+    });
+  }
+  id('configTranslation').onclick=()=>editTranslator(false);
+  shopTranslate.onchange=()=>{
+    if(shopTranslate.checked&&(!translatorPrefs.mode||missingEngine(translatorPrefs.mode))){
+      shopTranslate.checked=false;
+      editTranslator(true);
+    }
+  };
   id('config').onsubmit = async (e) => {
     e.preventDefault();
     let a = cleanPrefs({
@@ -886,6 +908,8 @@ id('settings').onclick = () => {
       titleFont: +id('titleFont').value,
       bodyFont: +id('bodyFont').value,
       accent: id('accent').value,
+      shopEnrich: id('setShopEnrich').checked,
+      shopTranslate: shopTranslate.checked,
     });
     try {
       await write({ prefs: a });
