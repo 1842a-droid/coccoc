@@ -210,7 +210,7 @@ function poolDialog(rows){
     '<div class="chips">'+keys.map(([k,t])=>check('inc'+k,t,fields[k]??(k!=='url'))).join('')+'</div>'+
     '<textarea id="output" rows="6" readonly aria-label="清单预览" placeholder="请选择模组和需要导出的内容"></textarea>'+
     '<div class="formEnd"><button id="saveList">下载 TXT</button><button class="primary" id="copy">复制清单</button></div></div>');
-  const checks=$('.include'),output=id('output');
+  const checks=$$('#body .poolList .include'),output=id('output');
   function update(){
     fields=Object.fromEntries(keys.map(([k])=>[k,id('inc'+k).checked]));
     const chosen=rows.filter((_,i)=>checks[i].checked);
