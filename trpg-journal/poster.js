@@ -174,7 +174,10 @@ const defaultsPoster = {
   cover: 'full',
   price: true,
   identifiers: true,
-  meta: true,
+  creator: true,
+  groupNames: false,
+  date: true,
+  signature: true,
   story: true,
   review: true,
   rating: true,
@@ -183,14 +186,16 @@ const defaultsPoster = {
 };
 const posterChecks = [
   ['head','显示题头'], ['serial','显示序号（Nº 01）'],
-  ['meta','基本信息 / 署名'], ['identifiers','BOOTH / SPLL 编号'],
-  ['price','价格'],
+  ['creator','作者名'], ['groupNames','分组名（信息行）'],
+  ['identifiers','BOOTH / SPLL 编号'], ['price','价格'],
+  ['date','跑团日期'], ['signature','手记署名'],
   ['rating','星级评分'], ['tags','HO / 标签'],
   ['story','模组概要'], ['review','个人简评'],
 ];
 function cleanPoster(value) {
   let p = { ...defaultsPoster },
     v = value || {};
+  if (v.meta === false) p.creator = p.date = p.signature = false;
   for (const [k] of posterChecks)
     if (typeof v[k] === 'boolean') p[k] = v[k];
   for (let k of ['titleFont', 'bodyFont'])
@@ -384,7 +389,7 @@ async function planPoster(rows, p, name, alive) {
       right = x + (B ? 1020 : 952),
       content = right - left;
     if (B && start > headH + 1) rect(x, start, 1080, 1.5, B.rule);
-    const date=p.meta&&r.date?r.date.replaceAll('-', ' . '):'';
+    const date=p.date&&r.date?r.date.replaceAll('-', ' . '):'';
     const serial=String(index+1).padStart(2,'0');
     const numberRow = () => {
       if(p.serial)text('Nº '+serial,left,y+42,'italic 28px Georgia,serif',accent);
@@ -426,7 +431,8 @@ async function planPoster(rows, p, name, alive) {
         let mini = document.createElement('canvas');
         mini.width = 900;
         mini.height = 494;
-        drawType(mini, r, p.titleFont, index);
+        const coverRecord=p.creator?r:{...r,creator:'',shop:''};
+        drawType(mini, coverRecord, p.titleFont, index);
         c.drawImage(mini, X, Y, width, height);
       });
       if(side){titleLeft+=370;titleWidth-=370;minY=y+height+16}else y+=height+(B?.edge?0:B?30:37);
@@ -482,15 +488,15 @@ async function planPoster(rows, p, name, alive) {
     );
     y += 12;
     const price=p.price?posterPrice(r.price):'';
-    const info = p.meta ? [
-      ...r.groups.filter(folder).map(groupName),
+    const info = [
+      ...(p.groupNames ? r.groups.filter(folder).map(groupName) : []),
       r.system,r.players,r.hours?duration(r.hours):'',
-    ].filter(Boolean) : [];
+    ].filter(Boolean);
     const refs = p.identifiers ? [
       r.booth?'BOOTH #'+r.booth:'',
       r.spll?'SPLL:'+r.spll:'',
     ].filter(Boolean) : [];
-    if (p.meta && (r.creator || r.shop))
+    if (p.creator && (r.creator || r.shop))
       flow(
         '作  /  ' + displayCreator(r.creator || r.shop),
         titleLeft,
@@ -559,7 +565,7 @@ async function planPoster(rows, p, name, alive) {
       flow(r[key].trim(),left,content,p.size,Math.round(p.size*p.gap),p.bodyFont,fg,false,p.paragraphGap);
       if (ticket) y += 16;
     }
-    if (p.meta && r.author) {
+    if (p.signature && r.author) {
       y += 32;
       flow('— ' + r.author, left, content, 28, 44, p.bodyFont, muted);
     }
@@ -904,11 +910,12 @@ function studio(one) {
                     x.system,
                     x.players,
                     x.hours,
-                    x.author,
-                    displayCreator(x.creator||x.shop),
-                    x.shop,
-                    x.groups.map(groupName).join(''),x.price,x.spll,
-                    x.booth,
+                    style.signature ? x.author : '',
+                    style.creator ? displayCreator(x.creator||x.shop) : '',
+                    style.groupNames ? x.groups.filter(folder).map(groupName).join('') : '',
+                    style.price ? posterPrice(x.price) : '',
+                    style.identifiers ? x.spll : '',
+                    style.identifiers ? x.booth : '',
                   ].join(''),
                 )
                 .join(''),
