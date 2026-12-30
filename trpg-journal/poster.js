@@ -167,6 +167,8 @@ const defaultsPoster = {
   color: colors[0],
   size: 34,
   gap: 1.75,
+  paragraphGap: 16,
+  serial: true,
   columns: 1,
   cover: 'full',
   price:false,
@@ -177,10 +179,16 @@ const defaultsPoster = {
   tags: true,
   head: true,
 };
+const posterChecks = [
+  ['head','显示题头'], ['serial','显示序号（Nº 01）'],
+  ['meta','基本信息 / 署名'], ['price','价格'],
+  ['rating','星级评分'], ['tags','HO / 标签'],
+  ['story','模组概要'], ['review','个人简评'],
+];
 function cleanPoster(value) {
   let p = { ...defaultsPoster },
     v = value || {};
-  for (let k of ['price','meta', 'story', 'review', 'rating', 'tags', 'head'])
+  for (const [k] of posterChecks)
     if (typeof v[k] === 'boolean') p[k] = v[k];
   for (let k of ['titleFont', 'bodyFont'])
     if (Number.isInteger(v[k]) && fontList[v[k]]) p[k] = v[k];
@@ -190,6 +198,11 @@ function cleanPoster(value) {
   if ([1, 2, 3].includes(v.columns)) p.columns = v.columns;
   if (v.size >= 24 && v.size <= 50) p.size = +v.size;
   if (v.gap >= 1.3 && v.gap <= 2.3) p.gap = +v.gap;
+  if(Number.isFinite(v.paragraphGap)&&v.paragraphGap>=0&&v.paragraphGap<=120)
+    p.paragraphGap=Math.round(v.paragraphGap);
+  // Old saved layouts used one body line per blank line, and 留白 had no serial.
+  else if(v.paragraphGap===undefined&&v.size&&v.gap)p.paragraphGap=Math.round(p.size*p.gap);
+  if(p.template===1&&v.serial===undefined)p.serial=false;
   return p;
 }
 function letters(s) {
@@ -199,7 +212,8 @@ function letters(s) {
 }
 function lines(ctx, s, width) {
   let out = [];
-  for (let para of s.split('\n')) {
+  for (let para of s.split(/\r\n?|\n/)) {
+    if (!para.trim()) { out.push(''); continue; }
     let line = '',
       len = 0;
     for (let ch of letters(para)) {
@@ -274,12 +288,51 @@ async function planPoster(rows, p, name, alive) {
     });
   }
   const font = (n, f, b = false) => (b && f < 2 ? '700 ' : '400 ') + n + 'px ' + fontCSS(f);
-  function flow(s, X, width, sz, lh, f, color, b = false) {
+  function flow(s, X, width, sz, lh, f, color, b = false, blankHeight = lh) {
     let face = font(sz, f, b);
     m.font = face;
     for (let line of lines(m, s, width)) {
+      if(!line){y+=blankHeight;continue}
       text(line, X, y + lh / 2, face, color, 'left', width);
       y += lh;
+    }
+  }
+  // Measure in the selected font. Keep each identifier and price intact when wrapping.
+  function metadata(details,refs,X,width){
+    const size=Math.round(p.size*0.84),lh=Math.ceil(p.size*1.45);
+    const face=font(size,p.bodyFont);
+    m.font=face;
+    function fit(parts){
+      for(const separator of ['   ·   ','  ·  ',' · ','\u2009·\u2009','\u200a·\u200a','·']){
+        const line=parts.join(separator);
+        if(m.measureText(line).width<=width)return line;
+      }
+      return '';
+    }
+    function put(line){
+      text(line,X,y+lh/2,face,muted,'left',width);
+      y+=lh;
+    }
+    const together=fit([...details,...refs]);
+    if(together)return put(together);
+    // In narrow templates reserve a row for BOOTH, SPLL and price together.
+    for(const group of [details,refs]){
+      // Pack from the end so a short price stays with its nearest identifier.
+      const wrapped=[];
+      let row=[];
+      for(let i=group.length-1;i>=0;i--){
+        if(row.length&&!fit([group[i],...row])){
+          wrapped.push(row);
+          row=[];
+        }
+        row.unshift(group[i]);
+      }
+      if(row.length)wrapped.push(row);
+      for(const parts of wrapped.reverse()){
+        const line=fit(parts);
+        if(line)put(line);
+        else flow(parts[0],X,width,size,lh,p.bodyFont,muted);
+      }
     }
   }
   if (B&&p.head) {
@@ -314,19 +367,21 @@ async function planPoster(rows, p, name, alive) {
       right = x + (B ? 1020 : 952),
       content = right - left;
     if (B && start > headH + 1) rect(x, start, 1080, 1.5, B.rule);
+    const date=p.meta&&r.date?r.date.replaceAll('-', ' . '):'';
+    const serial=String(index+1).padStart(2,'0');
     const numberRow = () => {
-      text('Nº ' + String(index + 1).padStart(2, '0'), left, y + 42, 'italic 28px Georgia,serif', accent);
-      if (p.meta && r.date) text(r.date.replaceAll('-', ' . '), right, y + 42, '24px Georgia,serif', muted, 'right');
-      y += 82;
+      if(p.serial)text('Nº '+serial,left,y+42,'italic 28px Georgia,serif',accent);
+      if(date)text(date,right,y+42,'24px Georgia,serif',muted,'right');
+      y += (p.serial || date) ? 82 : 32;
     };
     const current = { x, y: start, h: 0 };
     cards.push(current);
     if (B) {
       if (!B.edge) numberRow();
-    } else if (ticket) {
+    } else if (ticket && p.serial) {
       rect(x + 90, y + 64, 2, 86, accent);
       text(
-        String(index + 1).padStart(2, '0'),
+        serial,
         x + 50,
         y + 84,
         'italic 37px Georgia,serif',
@@ -336,24 +391,11 @@ async function planPoster(rows, p, name, alive) {
       );
     }
     if (!simple && !B) {
-      if (!ticket)
-        text(
-          'Nº  ' + String(index + 1).padStart(2, '0'),
-          left,
-          y + 59,
-          'italic 32px Georgia,serif',
-          accent,
-        );
-      if (p.meta)
-        text(
-          r.date?.replaceAll('-', ' . ') || '',
-          right,
-          y + 59,
-          '26px Georgia,serif',
-          muted,
-          'right',
-        );
-      y += 110;
+      if (!ticket && p.serial)
+        text('Nº  '+serial,left,y+59,'italic 32px Georgia,serif',accent);
+      if (date)text(date,right,y+59,'26px Georgia,serif',muted,'right');
+      // The constellation and dossier templates have decorations above the cover.
+      y += (p.serial || date || t===6 || t===10) ? 110 : 65;
     } else if (!B) y += 65;
     const hasImg = !!r.image && p.cover !== 'none';
     let titleLeft = left,
@@ -406,8 +448,9 @@ async function planPoster(rows, p, name, alive) {
       } else y += hh + (B?.edge ? 0 : B ? 30 : 37);
     }
     if (B?.edge) numberRow();
-    if (simple && p.meta && r.date) {
-      text(r.date, titleLeft, y + 17, '24px monospace', muted);
+    if (simple && (p.serial || date)) {
+      if(p.serial)text('Nº '+serial,titleLeft,y+17,'italic 28px Georgia,serif',accent);
+      if(date)text(r.date,p.serial?right:titleLeft,y+17,'24px monospace',muted,p.serial?'right':'left');
       y += 55;
     }
     flow(
@@ -421,14 +464,15 @@ async function planPoster(rows, p, name, alive) {
       true,
     );
     y += 12;
-    const info = [
+    const price=p.price?String(r.price??'').trim():'';
+    const info = p.meta ? [
       ...r.groups.filter(folder).map(groupName),
-      r.system,
-      r.players,
-      r.hours ? duration(r.hours) : '',
-      r.booth ? 'BOOTH #' + r.booth : '',
+      r.system,r.players,r.hours?duration(r.hours):'',
+    ].filter(Boolean) : [];
+    const refs = p.meta ? [
+      r.booth?'BOOTH #'+r.booth:'',
       r.spll?'SPLL:'+r.spll:'',
-    ].filter(Boolean);
+    ].filter(Boolean) : [];
     if (p.meta && (r.creator || r.shop))
       flow(
         '作  /  ' + (r.creator || r.shop),
@@ -439,17 +483,12 @@ async function planPoster(rows, p, name, alive) {
         p.bodyFont,
         muted,
       );
-    if (p.meta && info.length)
-      flow(
-        info.join('   ·   '),
-        titleLeft,
-        titleWidth,
-        Math.round(p.size * 0.84),
-        Math.ceil(p.size * 1.45),
-        p.bodyFont,
-        muted,
-      );
-    if(p.price && r.price)flow('价格  '+r.price,titleLeft,titleWidth,p.size,Math.ceil(p.size*1.55),p.bodyFont,accent);
+    if(info.length||refs.length){
+      if(price)refs.push('价格 '+price);
+      metadata(info,refs,titleLeft,titleWidth);
+    }else if(price){
+      flow('价格 '+price,titleLeft,titleWidth,p.size,Math.ceil(p.size*1.55),p.bodyFont,accent);
+    }
     if (p.tags && r.tags)
       flow(
         r.tags,
@@ -504,7 +543,7 @@ async function planPoster(rows, p, name, alive) {
         if (!simple) rect(left + small * 5.5, y + 20, 56, 2, accent + '85');
       }
       if (!ticket) y += 60;
-      flow(r[key].trim(), left, content, p.size, Math.round(p.size * p.gap), p.bodyFont, fg);
+      flow(r[key].trim(),left,content,p.size,Math.round(p.size*p.gap),p.bodyFont,fg,false,p.paragraphGap);
       if (ticket) y += 16;
     }
     if (p.meta && r.author) {
@@ -652,7 +691,7 @@ function studio(one) {
     ...(selected.size?[['picked','已勾选的模组']]:[]),
     ['filtered','当前分组与筛选'],['all','全部模组']
   ];
-  const bools=['price','head','meta','rating','tags','story','review'];
+  const bools=posterChecks.map(([key])=>key);
   const titleFor=(range,r)=>{
     if(range==='all')return '全部模组';
     if(currentFolder()&&r.every(x=>visibleSource().some(y=>y.id===x.id)))return groupName();
@@ -713,6 +752,13 @@ function studio(one) {
         '行距 <output id="gap"></output>',
         '<input type="range" id="pg" min="1.3" max="2.3" step=".05" value="' + p.gap + '">',
       ) +
+      '</div>' +
+      field(
+        '段间距 <output id="paragraphGap"></output>',
+        '<input type="range" id="pParagraphGap" min="0" max="120" step="1" value="' + p.paragraphGap + '">' +
+        '<small class="sub">调节概要和简评中的空行，设为 0 可去掉额外留白。</small>',
+      ) +
+      '<div class="two">' +
       field(
         '图片排列',
         '<select id="cols">' +
@@ -742,15 +788,7 @@ function studio(one) {
       '</div>' +
       '</div></details>'+
       '<div class="checks">' +
-      [
-        ['head', '显示题头'],
-        ['price','价格'],
-        ['meta', '基本信息 / 署名'],
-        ['rating', '星级评分'],
-        ['tags', 'HO / 标签'],
-        ['story', '模组概要'],
-        ['review', '个人简评'],
-      ]
+      posterChecks
         .map(([key, l]) => check('p' + key, l, p[key]))
         .join('') +
       '</div>' +
@@ -797,6 +835,7 @@ function studio(one) {
       bodyFont: +id('pb').value,
       size: +id('ps').value,
       gap: +id('pg').value,
+      paragraphGap: +id('pParagraphGap').value,
       columns: +id('cols').value,
       cover: id('crop').value,
     });
@@ -804,6 +843,7 @@ function studio(one) {
     id('cols').disabled = rows.length < 2 || separate;
     id('size').textContent = p.size + ' px';
     id('gap').textContent = p.gap;
+    id('paragraphGap').textContent = p.paragraphGap + ' px';
     $$('.sampleBtn').forEach((b) => b.classList.toggle('active', +b.dataset.t === p.template));
     $$('.palette button').forEach((b) => b.classList.toggle('active', b.dataset.c === p.color));
     id('scopeNote').classList.remove('warn');
@@ -835,7 +875,7 @@ function studio(one) {
           }),
           loadFace(
             style.bodyFont,
-            '模组概要个人简评' +
+            '模组概要个人简评价格 BOOTH # SPLL: · 0123456789' +
               set
                 .map((x) =>
                   [
@@ -939,7 +979,7 @@ function studio(one) {
   }
   function applyPlan(settings,heading=''){
     p=cleanPoster(settings);
-    for(const [k,name] of Object.entries({pc:'color',pt:'titleFont',pb:'bodyFont',ps:'size',pg:'gap',cols:'columns',crop:'cover'}))id(k).value=p[name];
+    for(const [k,name] of Object.entries({pc:'color',pt:'titleFont',pb:'bodyFont',ps:'size',pg:'gap',pParagraphGap:'paragraphGap',cols:'columns',crop:'cover'}))id(k).value=p[name];
     id('headline').value=heading;
     for(const k of bools)id('p'+k).checked=p[k];
     update();

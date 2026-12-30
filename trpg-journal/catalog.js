@@ -360,8 +360,8 @@ function shopDialog(url = '', dest = 'want', pickup=null) {
       '<button class="link" id="onlyResults" hidden>只选当前结果，取消其他勾选</button></div>'+
       '<div class="checklist" id="products" aria-label="店内商品"></div>'+
       '<div id="shopExtras" class="shopPanel" hidden>'+
-      translationField()+check('enrich','补全简介和封面（较慢，最多 120 件）',false)+
-      '<p class="sub">默认保存名称、作者、价格和编号，可稍后补全。</p></div>'+
+      translationField()+check('enrich','补全简介和封面（较慢，最多 120 件）',installed())+
+      '<p class="sub">补全时读取简介和第一张封面，需启用 BOOTH 读取脚本。关闭后只导入基本资料。</p></div>'+
       '<div class="shopEnd"><div id="picked" aria-live="polite"></div>'+
       '<button id="extraToggle" class="link" aria-expanded="false" aria-controls="shopExtras">'+icon('settings')+'<span>导入选项</span></button>'+
       '<button class="primary" id="bringShop">加入所选</button></div></div></div>',
@@ -614,7 +614,7 @@ function shopDialog(url = '', dest = 'want', pickup=null) {
   if(pickup){
     beginShop(parseShop(url));
     includeShop(pickup);
-    id('autoStory').checked=enrich.checked=false;
+    id('autoStory').checked=false;
     updateOptions();
     msg.textContent='书签带回 '+(pickup.pages||1)+' 页，'+items.length+' 件可选，跳过 '+duplicates+' 个重复编号。'+(pickup.complete?'':'可用脚本从首页补读全店，已有编号会跳过。');
     if(!pickup.complete)button.textContent='补读全店';
@@ -627,7 +627,7 @@ function shopDialog(url = '', dest = 'want', pickup=null) {
     if(slug!==shop||!seen)beginShop(shop);
     const before=items.length;
     includeShop(data);
-    id('autoStory').checked=enrich.checked=false;
+    id('autoStory').checked=false;
     updateOptions();
     showShopLink();
     count();
@@ -750,8 +750,12 @@ function shopDialog(url = '', dest = 'want', pickup=null) {
     if(issue)return toast(issue);
     if(mode==='local')prepareNative().catch(()=>{});
     const full = !!enrich?.checked || !!mode;
-    if(full&&!installed())return toast('逐个补全需要读取脚本，可先取消勾选。');
+    if(full&&!installed()){
+      showPanel(extras);
+      return toast('逐个补全需要读取脚本，可先取消勾选。');
+    }
     if (full && selection.length > 120) {
+      showPanel(extras);
       toast('一次最多补全 120 个。可取消补全，一次加入全部。');
       return;
     }
