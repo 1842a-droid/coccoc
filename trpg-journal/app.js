@@ -355,7 +355,8 @@ function render(searchOnly=false) {
     c.setAttribute('aria-label', x.title + '，查看记录');
     c.dataset.key=x.id;
     const pills=tagsOf(x.tags);
-    const stamp=x.date?.replaceAll('-','.')||x.price||(x.booth?'#'+x.booth:'');
+    const itemNumber=x.booth?'#'+x.booth:'';
+    const stamp=x.date?.replaceAll('-','.')||x.price||(x.rating?itemNumber:'');
     c.innerHTML=`<div class="artwork${x.image?'':' typeArtwork'}">${coverHTML(x)}
       <button class="pick" title="选择模组" aria-label="选择 ${esc(x.title)}">${icon('tick')}</button>
       <button class="heart ${x.fav?'on':''}" aria-label="${x.fav?'取消收藏':'收藏'}">${icon('heart',x.fav)}</button>
@@ -365,7 +366,7 @@ function render(searchOnly=false) {
       <div class="byline">${creatorLine(x)}<small>${esc([x.system,x.players].filter(Boolean).join(' · '))}</small></div>
       <div class="pills">${x.groups.filter(folder).map(k=>`<button data-group="${k}" style="--tint:${folder(k).color}">${esc(groupName(k))}</button>`).join('')}${pills.map(t=>`<button data-label="${esc(t)}"># ${esc(t)}</button>`).join('')}</div>
       <p class="summary">${esc((x.review||x.story||x.buyNote||'').slice(0,320))}</p>
-      <div class="cardEnd">${stars(x.rating)||`<span>${esc(x.booth?'BOOTH #'+x.booth:'暂无评分')}</span>`}<span>${esc(stamp)}</span></div></div>`;
+      <div class="cardEnd">${stars(x.rating)||`<span>${esc(itemNumber||'暂无评分')}</span>`}${stamp?`<span>${esc(stamp)}</span>`:''}</div></div>`;
     if(x.image)c.querySelector('img.cover').src=x.image;
     else {
       const canvas = c.querySelector('canvas');

@@ -401,9 +401,13 @@ textarea::placeholder {
   padding: 0;
   box-shadow: 0 0 0 1px #ddd;
 }
-.palette .active {
-  box-shadow: 0 0 0 2px var(--c);
-}
+.posterColors{display:grid;gap:7px;min-width:0;font-size:13px;font-weight:600}
+.posterColors .palette{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));justify-items:center;gap:5px}
+.posterColors .palette button,.posterColors input[type=color]{width:min(100%,30px);height:30px;min-height:0;cursor:pointer}
+.posterColors .palette button{border-color:var(--panel)}
+.posterColors button[aria-pressed=true]{box-shadow:0 0 0 2px var(--ink)}
+#templatePaper{font-size:12px;font-weight:400;min-height:25px}
+#templatePaper:disabled{color:var(--muted);opacity:1;cursor:default}
 .actionBar {
   padding: 13px 22px;
   border-top: 1px solid var(--line);

@@ -160,11 +160,52 @@ function decorate(c,card,t,ink,bg){
   c.restore();
 }
 const colors = ['#97463d', '#43607a', '#527264', '#945c78', '#a5783c', '#535569', '#22221f'];
+const paperColors = [
+  ['纯白','#ffffff'], ['暖米','#faf3df'], ['浅粉','#fce9ed'], ['薄荷','#e5f3ed'],
+  ['雾蓝','#e4effb'], ['淡紫','#eeeafa'], ['墨灰','#20232d']
+];
+// Keep original palettes intact until a custom background is chosen.
+function posterPalette(p){
+  const t=p.template, theme=bleeds[t];
+  const [paper,bg]=prints[t],dark=[4,6,12].includes(t)||!!theme?.dark;
+  if(!p.background)return {
+    paper,bg,accent:p.color,
+    fg:theme?.fg||(dark?'#f8f3ec':'#292735'),
+    muted:theme?.muted||(dark?'#cac8d7':'#696772'),
+    rule:theme?.rule||(dark?'#555953':'#dbd7cb'),
+    emptyStar:dark?'#555671':'#e0dfe7',star:dark?'#ffcb77':p.color
+  };
+  const base=p.background;
+  const rgb=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));
+  const mix=(a,b,f)=>{
+    const target=rgb(b);
+    return '#'+rgb(a).map((n,i)=>Math.round(n+(target[i]-n)*f).toString(16).padStart(2,'0')).join('');
+  };
+  const luminance=hex=>rgb(hex).reduce((y,n,i)=>{
+    const v=n/255;
+    return y+[.2126,.7152,.0722][i]*(v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+  },0);
+  const light=luminance(base),ink=light<.179?'#ffffff':'#000000';
+  function readable(color){
+    for(let step=0;step<=10;step++){
+      const value=mix(color,ink,step/10),level=luminance(value);
+      if((Math.max(level,light)+.05)/(Math.min(level,light)+.05)>=4.5)return value;
+    }
+    return ink;
+  }
+  const accent=readable(p.color),rule=mix(base,ink,.2);
+  return {
+    paper:base,bg:theme?base:mix(base,ink,.08),rule,accent,
+    fg:readable(mix(base,ink,.88)),muted:readable(mix(base,ink,.62)),
+    emptyStar:rule,star:light<.179?readable('#ffcb77'):accent
+  };
+}
 const defaultsPoster = {
   template: 0,
   titleFont: 1,
   bodyFont: 0,
   color: colors[0],
+  background: '',
   size: 34,
   titleSize: 58,
   gap: 1.75,
@@ -202,6 +243,8 @@ function cleanPoster(value) {
     if (Number.isInteger(v[k]) && fontList[v[k]]) p[k] = v[k];
   if (Number.isInteger(v.template) && templates[v.template]) p.template = v.template;
   if (/^#[a-f0-9]{6}$/i.test(v.color)) p.color = v.color;
+  if (typeof v.background==='string' && /^#[a-f0-9]{6}$/i.test(v.background))
+    p.background=v.background.toLowerCase();
   if (['full', 'crop', 'none'].includes(v.cover)) p.cover = v.cover;
   if ([1, 2, 3].includes(v.columns)) p.columns = v.columns;
   if (v.size >= 24 && v.size <= 50) p.size = +v.size;
@@ -262,11 +305,9 @@ async function planPoster(rows, p, name, alive) {
     cards = [];
 
   const t=p.template,B=bleeds[t],
-    dark=[4,6,12].includes(t)||!!B?.dark,
     simple=t===1, note=[2,7,11].includes(t),
     ticket=[3,9].includes(t), side=[5,10,12,13].includes(t)||!!B?.side;
-  const [paper,bg]=prints[t];
-  const fg=B?B.fg:dark?'#f8f3ec':'#292735',muted=B?B.muted:dark?'#cac8d7':'#696772',accent=p.color;
+  const {paper,bg,fg,muted,accent,rule,emptyStar,star}=posterPalette(p);
   const lightInk=h=>{const v=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));return .2126*v[0]+.7152*v[1]+.0722*v[2]<165};
   const headH=B&&p.head?132:0;
   const cols = Math.min(p.columns, rows.length),
@@ -358,8 +399,8 @@ async function planPoster(rows, p, name, alive) {
     }
   }
   if (B&&p.head) {
-    const band=B.head==='band',ink=band?(lightInk(accent)?'#ffffff':'#17171b'):fg;
-    rect(0,0,w,headH,band?accent:paper);
+    const band=B.head==='band',ink=band?(lightInk(p.color)?'#ffffff':'#17171b'):fg;
+    rect(0,0,w,headH,band?p.color:paper);
     if(!band)rect(0,headH-5,w,5,accent);
     text(name,60,66,font(46,p.titleFont,true),ink,'left',w-420);
     text('TRPG JOURNAL  ·  '+String(rows.length).padStart(2,'0'),w-60,68,'22px Georgia,serif',band?ink:accent,'right');
@@ -388,7 +429,7 @@ async function planPoster(rows, p, name, alive) {
       left = x + (B ? 60 : ticket ? 137 : 68),
       right = x + (B ? 1020 : 952),
       content = right - left;
-    if (B && start > headH + 1) rect(x, start, 1080, 1.5, B.rule);
+    if (B && start > headH + 1) rect(x, start, 1080, 1.5, rule);
     const date=p.date&&r.date?r.date.replaceAll('-', ' . '):'';
     const serial=String(index+1).padStart(2,'0');
     const numberRow = () => {
@@ -524,7 +565,7 @@ async function planPoster(rows, p, name, alive) {
       op(Y - 20, 40, (c) => {
         for (let j = 0; j < 5; j++) {
           const cx = X + j * 35;
-          c.fillStyle = dark ? '#555671' : '#e0dfe7';
+          c.fillStyle = emptyStar;
           starPath(c, cx, Y, 14);
           if (j < r.rating) {
             c.save();
@@ -533,7 +574,7 @@ async function planPoster(rows, p, name, alive) {
               c.rect(cx - 15, Y - 16, 15, 32);
               c.clip();
             }
-            c.fillStyle = dark ? '#ffcb77' : accent;
+            c.fillStyle = star;
             starPath(c, cx, Y, 14);
             c.restore();
           }
@@ -542,7 +583,7 @@ async function planPoster(rows, p, name, alive) {
       y += 52;
     }
     y = Math.max(minY, y) + 26;
-    if (!simple) rect(left, y, content, B ? 1 : 1.5, B ? B.rule : dark ? '#555953' : '#dbd7cb');
+    if (!simple) rect(left, y, content, B ? 1 : 1.5, rule);
     for (let [key, label] of [
       ['story', '模组概要'],
       ['review', '个人简评'],
@@ -578,7 +619,7 @@ async function planPoster(rows, p, name, alive) {
     c.fillStyle = bg;
     c.fillRect(0, top, w, bottom - top);
     if (B) {
-      for (let k = 1; k < cols; k++) { c.fillStyle = B.rule; c.fillRect(k * 1080 - 1, Math.max(top, headH), 2, bottom - Math.max(top, headH)); }
+      for (let k = 1; k < cols; k++) { c.fillStyle = rule; c.fillRect(k * 1080 - 1, Math.max(top, headH), 2, bottom - Math.max(top, headH)); }
     } else {
     c.fillStyle = paper;
     for (let r of cards)
@@ -740,22 +781,14 @@ function studio(one) {
 
       '</div></details>' +
       '<details><summary>字体、颜色与布局</summary><div class="stack">' +
-      '<div class="palette row">' +
-      colors
-        .map(
-          (c) =>
-            '<button style="--c:' +
-            c +
-            '" data-c="' +
-            c +
-            '" aria-label="配色 ' +
-            c +
-            '"></button>',
-        )
-        .join('') +
-      '<input aria-label="自选颜色" type="color" id="pc" value="' +
-      p.color +
-      '"></div>' +
+      '<div class="posterColors"><span>强调色</span><div class="palette row">' +
+      colors.map(c=>'<button type="button" style="--c:'+c+'" data-c="'+c+'" aria-label="强调色 '+c+'"></button>').join('') +
+      '<input aria-label="自选强调色" type="color" id="pc" value="'+p.color+'"></div></div>' +
+      '<div class="posterColors"><div class="between"><span>底图颜色</span>'+
+      '<button class="link" type="button" id="templatePaper">恢复模板底色</button></div>'+
+      '<div class="palette row">'+
+      paperColors.map(([name,c])=>'<button type="button" style="--c:'+c+'" data-paper="'+c+'" title="'+name+'" aria-label="底图颜色 '+name+'"></button>').join('')+
+      '<input aria-label="自选底图颜色" title="自选底图颜色" type="color" id="pBackground" value="'+(p.background||prints[p.template][0])+'"></div></div>' +
       '<div class="two">' +
       field('标题字体', '<select id="pt">' + optionsFont(p.titleFont) + '</select>') +
       field('正文字体', '<select id="pb">' + optionsFont(p.bodyFont) + '</select>') +
@@ -870,7 +903,11 @@ function studio(one) {
     id('gap').textContent = p.gap;
     id('paragraphGap').textContent = p.paragraphGap + ' px';
     $$('.sampleBtn').forEach((b) => b.classList.toggle('active', +b.dataset.t === p.template));
-    $$('.palette button').forEach((b) => b.classList.toggle('active', b.dataset.c === p.color));
+    $$('.palette [data-c]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.c===p.color)));
+    $$('.palette [data-paper]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.paper===p.background)));
+    id('pBackground').value=p.background||prints[p.template][0];
+    id('templatePaper').disabled=!p.background;
+    id('templatePaper').textContent=p.background?'恢复模板底色':'跟随模板';
     id('scopeNote').classList.remove('warn');
     id('scopeNote').textContent =
       rows.length +
@@ -1049,7 +1086,16 @@ function studio(one) {
     menu.open=false;
     update();
   };
-  $$('.palette button').forEach(
+  function setPaper(color){
+    p.background=color;
+    update();
+  }
+  id('pBackground').oninput=id('pBackground').onchange=e=>{
+    if(e.target.value!==p.background)setPaper(e.target.value);
+  };
+  id('templatePaper').onclick=()=>setPaper('');
+  for(const button of $$('.palette [data-paper]'))button.onclick=()=>setPaper(button.dataset.paper);
+  $$('.palette [data-c]').forEach(
     (b) =>
       (b.onclick = () => {
         id('pc').value = b.dataset.c;
