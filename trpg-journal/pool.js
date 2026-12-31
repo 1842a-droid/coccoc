@@ -193,11 +193,15 @@ function versionPicker(row,holder,amount,changed=()=>{}){
 function poolReport(rows,fields) {
   return rows.map(r=>{
     const option=selectedVariant(r),price=yen(r.price);
-    return [fields.title&&r.title,fields.creator&&r.creator&&'作者 '+displayCreator(r.creator),
-      fields.variant&&option?.name&&'版本 '+option.name,
+    return [
+      fields.title&&r.title,
+      fields.creator&&displayCreator(r.creator),
+      fields.variant&&option?.name,
       fields.price&&(versionPending(r)?rangeLabel(r.variants):price===null?r.price:price+' 日元'),
-      fields.booth&&r.booth&&'BOOTH '+r.booth,fields.spll&&r.spll&&'SPLL '+r.spll,
-      fields.url&&r.booth&&'https://booth.pm/zh-cn/items/'+r.booth].filter(Boolean).join(' ｜ ');
+      fields.booth&&r.booth,
+      fields.spll&&r.spll,
+      fields.url&&r.booth&&'https://booth.pm/zh-cn/items/'+r.booth
+    ].filter(Boolean).map(value=>String(value).trim()).filter(Boolean).join('｜');
   }).filter(Boolean).join('\n');
 }
 function poolDialog(rows){
