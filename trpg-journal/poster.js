@@ -79,6 +79,8 @@ const bleeds={
   17:{fg:'#f2f0eb',muted:'#a6a5ad',rule:'#313238',head:'band',dark:true},
   18:{fg:'#2b2722',muted:'#776e63',rule:'#ddd3c2',head:'line'}
 };
+const sideCover = t => [5,10,12,13].includes(t) || !!bleeds[t]?.side;
+const maxCoverScale = t => sideCover(t) ? 160 : 100;
 const prints=[
   ['#fffefa','#eae8e3','#97463d'],['#ffffff','#eeeeee','#333c42'],
   ['#f9f4e9','#e8e1d5','#936244'],['#f5f5f0','#dcded9','#527264'],
@@ -213,6 +215,7 @@ const defaultsPoster = {
   serial: true,
   columns: 1,
   cover: 'full',
+  coverScale: 100,
   price: true,
   identifiers: true,
   creator: true,
@@ -246,6 +249,8 @@ function cleanPoster(value) {
   if (typeof v.background==='string' && /^#[a-f0-9]{6}$/i.test(v.background))
     p.background=v.background.toLowerCase();
   if (['full', 'crop', 'none'].includes(v.cover)) p.cover = v.cover;
+  if (Number.isInteger(v.coverScale) && v.coverScale >= 20)
+    p.coverScale = Math.min(v.coverScale, maxCoverScale(p.template));
   if ([1, 2, 3].includes(v.columns)) p.columns = v.columns;
   if (v.size >= 24 && v.size <= 50) p.size = +v.size;
   if (Number.isInteger(v.titleSize) && v.titleSize >= 24 && v.titleSize <= 96) p.titleSize = v.titleSize;
@@ -306,7 +311,7 @@ async function planPoster(rows, p, name, alive) {
 
   const t=p.template,B=bleeds[t],
     simple=t===1, note=[2,7,11].includes(t),
-    ticket=[3,9].includes(t), side=[5,10,12,13].includes(t)||!!B?.side;
+    ticket=[3,9].includes(t), side=sideCover(t);
   const {paper,bg,fg,muted,accent,rule,emptyStar,star}=posterPalette(p);
   const lightInk=h=>{const v=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));return .2126*v[0]+.7152*v[1]+.0722*v[2]<165};
   const headH=B&&p.head?132:0;
@@ -460,56 +465,47 @@ async function planPoster(rows, p, name, alive) {
       // The constellation and dossier templates have decorations above the cover.
       y += (p.serial || date || t===6 || t===10) ? 110 : 65;
     } else if (!B) y += 65;
-    const hasImg = !!r.image && p.cover !== 'none';
-    let titleLeft = left,
-      titleWidth = content,
-      minY = y;
-    if (!hasImg && p.cover !== 'none') {
-      const X = B?.edge ? x : left,
-        Y = y;
-      const width=B?.edge?1080:side?342:content,height=Math.round(width*494/900);
-      op(Y, height, (c) => {
-        let mini = document.createElement('canvas');
-        mini.width = 900;
-        mini.height = 494;
-        const coverRecord=p.creator?r:{...r,creator:'',shop:''};
-        drawType(mini, coverRecord, p.titleFont, index);
-        c.drawImage(mini, X, Y, width, height);
-      });
-      if(side){titleLeft+=370;titleWidth-=370;minY=y+height+16}else y+=height+(B?.edge?0:B?30:37);
-    }
-    if (hasImg) {
-      let img = await picture(r.image);
-      if (!alive()) return null;
-      const iw = img.naturalWidth,
-        ih = img.naturalHeight,
-        ww = B?.edge ? 1080 : side ? 315 : content,
-        hh = p.cover === 'full' ? Math.max(1, Math.round((ww * ih) / iw)) : side ? 270 : 424;
-      let X = B?.edge ? x : left,
-        Y = y,
-        src = r.image;
-      op(Y, hh, async (c) => {
-        let im = await picture(src);
-        if (p.cover === 'crop') {
-          let ratio = Math.max(ww / iw, hh / ih);
-          c.drawImage(
-            im,
-            (iw - ww / ratio) / 2,
-            (ih - hh / ratio) / 2,
-            ww / ratio,
-            hh / ratio,
-            X,
-            Y,
-            ww,
-            hh,
-          );
-        } else c.drawImage(im, X, Y, ww, hh);
-      });
+    let titleLeft = left, titleWidth = content, minY = y;
+    if (p.cover !== 'none') {
+      const scale = p.coverScale / 100;
+      const area = B?.edge ? 1080 : content;
+      const baseWidth = side ? (r.image ? 315 : 342) : area;
+      const width = Math.round(baseWidth * scale);
+      const X = side ? left : (B?.edge ? x : left) + Math.round((area - width) / 2);
+      const Y = y;
+      let height;
+      if (!r.image) {
+        height = Math.round(width * 494 / 900);
+        op(Y, height, c => {
+          const mini = document.createElement('canvas');
+          mini.width = 900;
+          mini.height = 494;
+          const coverRecord = p.creator ? r : {...r,creator:'',shop:''};
+          drawType(mini, coverRecord, p.titleFont, index);
+          c.drawImage(mini, X, Y, width, height);
+        });
+      } else {
+        const src = r.image;
+        const { naturalWidth: iw, naturalHeight: ih } = await picture(src);
+        if (!alive()) return null;
+        const crop = p.cover === 'crop';
+        const baseHeight = side ? 270 : 424;
+        height = Math.max(1, Math.round(crop ? baseHeight * scale : width * ih / iw));
+        op(Y, height, async c => {
+          const img = await picture(src);
+          if (crop) {
+            // Keep the same crop as the original template at every scale.
+            const ratio = Math.max(baseWidth / iw, baseHeight / ih);
+            const sw = baseWidth / ratio, sh = baseHeight / ratio;
+            c.drawImage(img, (iw - sw) / 2, (ih - sh) / 2, sw, sh, X, Y, width, height);
+          } else c.drawImage(img, X, Y, width, height);
+        });
+      }
       if (side) {
-        titleLeft += 346;
-        titleWidth -= 346;
-        minY = y + hh + 21;
-      } else y += hh + (B?.edge ? 0 : B ? 30 : 37);
+        titleLeft = X + width + (r.image ? 31 : 28);
+        titleWidth = right - titleLeft;
+        minY = Y + height + (r.image ? 21 : 16);
+      } else y += height + (B?.edge ? 0 : B ? 30 : 37);
     }
     if (B?.edge) numberRow();
     if (simple && (p.serial || date)) {
@@ -842,6 +838,10 @@ function studio(one) {
           '</select>',
       ) +
       '</div>' +
+      '<div id="coverSizeField" class="field">'+
+      '<div class="between"><label for="pCoverScale">封面大小 <output id="coverScale" for="pCoverScale"></output></label>'+
+      '<button class="link" type="button" id="resetCoverScale">恢复原大小</button></div>'+
+      '<input type="range" id="pCoverScale" min="20" max="'+maxCoverScale(p.template)+'" value="'+p.coverScale+'"></div>'+
       '</div></details>'+
       '<div class="checks">' +
       posterChecks
@@ -898,6 +898,14 @@ function studio(one) {
     });
     for (let k of bools) p[k] = id('p' + k).checked;
     id('cols').disabled = rows.length < 2 || separate;
+    const coverSlider = id('pCoverScale');
+    coverSlider.max = maxCoverScale(p.template);
+    p.coverScale = Math.min(p.coverScale, +coverSlider.max);
+    coverSlider.value = p.coverScale;
+    id('coverSizeField').hidden = p.cover === 'none';
+    id('coverScale').textContent = p.coverScale + '%';
+    coverSlider.setAttribute('aria-valuetext', p.coverScale + '%');
+    id('resetCoverScale').disabled = p.coverScale === 100;
     id('titleSize').textContent = p.titleSize + ' px';
     id('size').textContent = p.size + ' px';
     id('gap').textContent = p.gap;
@@ -1022,6 +1030,8 @@ function studio(one) {
   };
 
   $$('.side input:not([type=file]),.side select:not(#plans)').forEach(b=>b.oninput=update);
+  id('pCoverScale').oninput=e=>{p.coverScale=+e.target.value;update()};
+  id('resetCoverScale').onclick=()=>{p.coverScale=100;update()};
   id('long').onclick=()=>{separate=zipMode=false;update()};
   id('each').onclick=()=>{separate=true;zipMode=false;update()};
   id('zipMode').onclick=()=>{separate=zipMode=true;update()};
